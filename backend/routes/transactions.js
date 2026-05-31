@@ -195,4 +195,59 @@ router.put('/bulk/categorize', (req, res, next) => {
   }
 });
 
+// DELETE /api/transactions/:id
+router.delete('/:id', (req, res, next) => {
+  try {
+    const db = getDb();
+    const id = req.params.id;
+
+    const tx = db.prepare('SELECT * FROM transactions WHERE id = ?').get(id);
+    if (!tx) {
+      return res.status(404).json({ success: false, error: 'Transaction not found' });
+    }
+
+    const deleteTx = db.transaction(() => {
+      db.prepare('DELETE FROM transaction_files WHERE transaction_id = ?').run(id);
+      db.prepare('DELETE FROM staff_payments WHERE transaction_id = ?').run(id);
+      db.prepare('DELETE FROM transactions WHERE id = ?').run(id);
+    });
+
+    deleteTx();
+
+    res.json({ success: true, deleted: id });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/transactions/bulk/delete
+router.post('/bulk/delete', (req, res, next) => {
+  try {
+    const db = getDb();
+    const { transaction_ids } = req.body;
+
+    if (!Array.isArray(transaction_ids) || transaction_ids.length === 0) {
+      return res.status(400).json({ success: false, error: 'No transaction IDs provided' });
+    }
+
+    const deleteBulk = db.transaction(() => {
+      const delFiles = db.prepare('DELETE FROM transaction_files WHERE transaction_id = ?');
+      const delStaff = db.prepare('DELETE FROM staff_payments WHERE transaction_id = ?');
+      const delTx = db.prepare('DELETE FROM transactions WHERE id = ?');
+
+      for (const id of transaction_ids) {
+        delFiles.run(id);
+        delStaff.run(id);
+        delTx.run(id);
+      }
+    });
+
+    deleteBulk();
+
+    res.json({ success: true, deleted: transaction_ids.length });
+  } catch (err) {
+    next(err);
+  }
+});
+
 export default router;

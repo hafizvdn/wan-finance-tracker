@@ -51,6 +51,18 @@ export async function bulkCategorize(transactionIds, categoryId) {
   return res.data;
 }
 
+export async function deleteTransaction(id) {
+  const res = await api.delete(`/transactions/${id}`);
+  return res.data;
+}
+
+export async function bulkDeleteTransactions(transactionIds) {
+  const res = await api.post('/transactions/bulk/delete', {
+    transaction_ids: transactionIds,
+  });
+  return res.data;
+}
+
 // --- Categories ---
 export async function getCategories() {
   const res = await api.get('/categories');

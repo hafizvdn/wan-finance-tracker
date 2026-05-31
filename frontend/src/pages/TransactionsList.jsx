@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { getTransactions, updateTransaction, getCategories, bulkCategorize } from '../services/api';
+import { getTransactions, updateTransaction, getCategories, bulkCategorize, deleteTransaction, bulkDeleteTransactions } from '../services/api';
 import { useAppContext } from '../App';
 
 export default function TransactionsList() {
@@ -156,6 +156,37 @@ export default function TransactionsList() {
     }
   }
 
+  async function handleBulkDelete() {
+    if (selected.size === 0) return;
+    if (!window.confirm(`Are you sure you want to delete ${selected.size} transactions? This action cannot be undone.`)) return;
+    
+    try {
+      await bulkDeleteTransactions([...selected]);
+      setSelected(new Set());
+      fetchTransactions(pagination.page);
+      triggerRefresh();
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  async function handleDelete() {
+    if (!editingTx) return;
+    if (!window.confirm('Are you sure you want to delete this transaction? This action cannot be undone.')) return;
+
+    setSaving(true);
+    try {
+      await deleteTransaction(editingTx.id);
+      setEditingTx(null);
+      fetchTransactions(pagination.page);
+      triggerRefresh();
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function handleSort(col) {
     if (sortBy === col) {
       setSortOrder((o) => (o === 'ASC' ? 'DESC' : 'ASC'));
@@ -245,6 +276,9 @@ export default function TransactionsList() {
           </button>
           <button onClick={() => setSelected(new Set())} className="btn-secondary text-sm">
             Clear Selection
+          </button>
+          <button onClick={handleBulkDelete} className="btn-secondary text-sm ml-auto !text-red-600 !border-red-600 hover:!bg-red-50">
+            Delete Selected
           </button>
         </div>
       )}
@@ -426,6 +460,14 @@ export default function TransactionsList() {
             </div>
 
             <div className="flex gap-3 mt-6">
+              <button
+                onClick={handleDelete}
+                disabled={saving}
+                className={`btn-secondary !text-red-500 !border-red-500 hover:!bg-red-50 px-4 ${saving ? 'opacity-50' : ''}`}
+                title="Delete Transaction"
+              >
+                Delete
+              </button>
               <button
                 onClick={saveEdit}
                 disabled={saving}
