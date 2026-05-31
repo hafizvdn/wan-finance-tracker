@@ -1,0 +1,92 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+  }
+
+  ::selection {
+    background: #c1ff00;
+    color: #1a1c1c;
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #c3caac;
+    border-radius: 3px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #737a61;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply bg-primary text-on-primary font-semibold px-5 py-2.5
+           border-2 border-on-surface shadow-brutal-sm
+           hover:shadow-brutal hover:translate-x-[-2px] hover:translate-y-[-2px]
+           active:shadow-none active:translate-x-[2px] active:translate-y-[2px]
+           transition-all duration-100 select-none;
+  }
+
+  .btn-secondary {
+    @apply bg-surface-container-high text-on-surface font-semibold px-5 py-2.5
+           border-2 border-on-surface shadow-brutal-sm
+           hover:shadow-brutal hover:translate-x-[-2px] hover:translate-y-[-2px]
+           active:shadow-none active:translate-x-[2px] active:translate-y-[2px]
+           transition-all duration-100 select-none;
+  }
+
+  .btn-error {
+    @apply bg-error text-on-error font-semibold px-5 py-2.5
+           border-2 border-on-surface shadow-brutal-sm
+           hover:shadow-brutal hover:translate-x-[-2px] hover:translate-y-[-2px]
+           active:shadow-none active:translate-x-[2px] active:translate-y-[2px]
+           transition-all duration-100 select-none;
+  }
+
+  .card {
+    @apply bg-surface-bright border-2 border-on-surface shadow-brutal p-card;
+  }
+
+  .input-field {
+    @apply w-full px-3 py-2.5 bg-surface-container-low border-2 border-on-surface
+           text-on-surface text-body-md
+           focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary
+           placeholder:text-outline;
+  }
+
+  .select-field {
+    @apply w-full px-3 py-2.5 bg-surface-container-low border-2 border-on-surface
+           text-on-surface text-body-md appearance-none cursor-pointer
+           focus:outline-none focus:ring-2 focus:ring-primary;
+  }
+
+  .badge {
+    @apply inline-flex items-center px-2.5 py-0.5 text-label-bold
+           border border-on-surface;
+  }
+
+  .table-header {
+    @apply bg-surface-container-highest text-label-upper uppercase
+           tracking-wider px-4 py-3 text-left border-b-2 border-on-surface;
+  }
+
+  .table-cell {
+    @apply px-4 py-3 text-body-md border-b border-surface-container-high;
+  }
+}

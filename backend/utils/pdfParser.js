@@ -1,0 +1,542 @@
+import pdf from 'pdf-parse';
+import fs from 'fs';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// HOW pdf-parse ACTUALLY RENDERS THIS PUBLIC BANK STATEMENT
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// After empirical analysis of the raw extracted text, the library renders
+// the columnar table out of visual order. The AMOUNT and BALANCE columns
+// appear BEFORE the TRANSACTION (keyword) column on the same logical row.
+//
+// The per-transaction pattern across pages 2–9:
+//
+//   [OPTIONAL] "DD/MM"                     ← date-only line
+//   "AMOUNT BALANCE"                        ← two decimals smashed together
+//   "DUITNOW TRSF CR 085377"                ← keyword + reference
+//   "ZALIZAN ABD KARIM BANNER"              ← merchant / payee (0 or more lines)
+//   "AMOUNT BALANCE"                        ← NEXT transaction starts here
+//   ...
+//
+// Page 1 uses a denser compact layout:
+//   "13/0240.00108,170.26DUITNOW TRSF CR 085377"    (date+amt+balance+kw merged)
+//   "2,706.00105,464.26DUITNOW TRSF DR 572854"       (amt+balance+kw merged, no date)
+//
+// Special keyword ordering:
+//   ADV          → keyword appears BEFORE its amount line (opposite of normal)
+//   All others   → amounts appear BEFORE the keyword
+//
+// GST DR lines are fee markers with 0.00 amount → skipped entirely.
+// Balance B/F / Balance C/F lines (some have embedded dates) → skipped as noise.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── CONSTANTS ─────────────────────────────────────────────────────────────────
+
+const TX_KEYWORDS = [
+  'DUITNOW TRSF',
+  'GIRO PYMT',
+  'CASH WDL',
+  'DEP-ECP',
+  'DEP-LOC',
+  'TSFR FUND',
+  'DR-ECP',
+  'CHQ PROCESS FEE',
+  'CHEQ ',       // space prevents matching "CHEQ STAMP" here (handled separately)
+  'CHEQ STAMP',
+  'ADV',
+  'GST DR',
+];
+
+// Lines to strip entirely before parsing
+const NOISE_PATTERNS = [
+  // Balance carry-forward lines (various formats)
+  /Balance\s+(?:B\/F|C\/F|From Last Statement)/i,
+  /^\d{2}\/\d{2}Balance\s+(?:B\/F|C\/F|From Last Statement)/i,
+  /^Balance\s*C\/F\d/i,           // "Balance C/F98,939.26" (compact)
+  /^Closing Balance In This Statement/i,
+  // Statement summary labels
+  /^Jumlah\s+(?:Debit|Kredit)/i,
+  /^Bil\.\s+(?:Debit|Kredit)/i,
+  /^Baki Penutup/i,
+  // Page headers / footers
+  /^Muka Surat/i,
+  /^Page \d+ of \d+/i,
+  /^TARIKH\s*URUS\s*NIAGA/i,
+  /^DATE\s*TRANSACTION/i,
+  /^DEBIT\s*KREDIT\s*BAKI/i,
+  /^CREDIT\s*BALANCE/i,
+  /^Penyata ini dicetak/i,
+  /^This is a computer generated/i,
+  // Address / branch header
+  /^WAN ADVERTISING$/,
+  /^KUALA TERENGGANU BRANCH$/,
+  /^\d{4},\s*BANGUNAN/i,
+  /^JALAN SULTAN/i,
+  /^\d{5}\s+KUALA/i,
+  /^TEL:/i,
+  // PIDM disclaimer
+  /^Dilindungi/i,
+  /^Protected by PIDM/i,
+  /^pendeposit\.$/i,
+  // Account details
+  /^Nombor Akaun/i,
+  /^Tarikh Penyata/i,
+  /^PENYATA AKAUN/i,
+  /^STATEMENT OF ACCOUNT/i,
+  /^Jenis Akaun/i,
+  // Summary section
+  /^RINGKASAN/i,
+  /^SUMMARY/i,
+  // Campaign / highlights text
+  /^TEGASAN/i,
+  /^HIGHLIGHTS/i,
+  /^Gandakan/i,
+  /^Double your happiness/i,
+  /^Campaign!/i,
+  /^earmark/i,
+  /^03-2170/i,
+  /^Deposit & Earn/i,
+  /^sebanyak/i,
+  /^selama/i,
+  /^layari/i,
+  // Footer text
+  /^Baki Harian/i,
+  /^Daily And Closing/i,
+  /^Terima Kasih/i,
+  /^Thank You For Banking/i,
+  /^Kemusykilan/i,
+  /^Your banking questions/i,
+  /^Anda boleh/i,
+  /^You may view/i,
+  // Attention / legal notice
+  /^PERHATIAN/i,
+  /^Dimaklumkan/i,
+  /^Please be informed/i,
+  /^sifar/i,
+  /^tolerance/i,
+  /^sila layari/i,
+  /^visit the Bank/i,
+  // Specific bare values / codes
+  /^3094597636$/,
+  /^12 Mar 2024$/,
+  /^RM Plus Current Account$/,
+  /^\d+$/,           // bare integers (page count, debit/credit count)
+  /^030$/,
+  /^1012 JLN/,
+  /^20000 KUALA/,
+];
+
+// ── REGEX PATTERNS ────────────────────────────────────────────────────────────
+
+// Two monetary values smashed together: "15.0098,954.26" or "2,706.00105,464.26"
+const AMOUNT_BALANCE_RE =
+  /^(\d{1,3}(?:,\d{3})*\.\d{2})(\d{1,3}(?:,\d{3})*\.\d{2})$/;
+
+// Page-1 WITH date: "13/0240.00108,170.26DUITNOW TRSF CR 085377"
+const P1_DATE_RE =
+  /^(\d{2})\/(\d{2})(\d{1,3}(?:,\d{3})*\.\d{2})(\d{1,3}(?:,\d{3})*\.\d{2})(.+)$/;
+
+// Page-1 NO date: "2,706.00105,464.26DUITNOW TRSF DR 572854"
+// Keyword prefixes that appear in this compact format
+const P1_NODATE_KW = 'DUITNOW|GIRO PYMT|CASH WDL|TSFR FUND|CHQ |CHEQ |DEP-';
+const P1_NODATE_RE = new RegExp(
+  `^(\\d{1,3}(?:,\\d{3})*\\.\\d{2})(\\d{1,3}(?:,\\d{3})*\\.\\d{2})(${P1_NODATE_KW})`
+);
+
+// Date-only line: "15/02"
+const DATE_ONLY_RE = /^(\d{2})\/(\d{2})$/;
+
+// Standalone single monetary value (carry-forward balance after Balance C/F)
+const BARE_AMT_RE = /^(\d{1,3}(?:,\d{3})*\.\d{2})$/;
+
+// ── HELPERS ───────────────────────────────────────────────────────────────────
+
+function isNoiseLine(line) {
+  return NOISE_PATTERNS.some(p => p.test(line));
+}
+
+function startsWithKeyword(line) {
+  return TX_KEYWORDS.some(kw => line.startsWith(kw));
+}
+
+/**
+ * Determine transaction type from keyword text.
+ * DEP-ECP and DEP-LOC are always CREDIT (Deposits into account).
+ * TSFR FUND CR is credit; TSFR FUND DR is debit.
+ */
+function determineTxType(keyword) {
+  if (/\bCR\b/i.test(keyword)) return 'CREDIT';
+  if (/DEP-ECP|DEP-LOC/i.test(keyword)) return 'CREDIT';
+  if (/TSFR FUND CR/i.test(keyword)) return 'CREDIT';
+  return 'DEBIT';
+}
+
+/**
+ * Extract the best human-readable merchant/payee name from description lines.
+ * Public Bank often prints the name twice (long + short echo), so we pick the
+ * shorter/cleaner one where appropriate.
+ */
+function extractMerchant(keyword, descLines) {
+  if (descLines.length === 0) {
+    // Fall back to the keyword itself (e.g. CASH WDL, ADV)
+    return keyword.replace(/\b\d{6,}\b/g, '').trim() || keyword;
+  }
+
+  // First description line is usually the best merchant name
+  let best = descLines[0];
+
+  // If there's a second line that looks like a shortened echo of the first, use it
+  if (descLines.length > 1) {
+    const second = descLines[1];
+    if (
+      second.length > 3 &&
+      second.length < best.length &&
+      best.toLowerCase().includes(second.toLowerCase().slice(0, 6))
+    ) {
+      best = second;
+    }
+  }
+
+  // If the chosen line is a bare alphanumeric blob (reference), skip it
+  if (/^[A-Z0-9]{8,}$/.test(best) || /^\d+$/.test(best)) {
+    best =
+      descLines.find(
+        d => !/^[A-Z0-9]{8,}$/.test(d) && !/^\d+$/.test(d)
+      ) || keyword;
+  }
+
+  return best.trim().substring(0, 200);
+}
+
+/** Extract a reference number from the keyword line */
+function extractRef(keyword) {
+  // Look for a standalone 6+ alphanumeric code after the main keyword
+  const m = keyword.match(/(?:DUITNOW TRSF(?: CR| DR)?|GIRO PYMT[^\s]*|DEP-(?:ECP|LOC)|TSFR FUND[^\s]*|DR-ECP|CHQ[^\s]*|CHEQ[^\s]*)\s+([A-Z0-9]{5,})/i);
+  if (m) return m[1];
+  const fallback = keyword.match(/\b([A-Z0-9]{6,})\b/);
+  return fallback ? fallback[1] : '';
+}
+
+// ── DESCRIPTION LINE FILTER ───────────────────────────────────────────────────
+
+/**
+ * Returns true for lines that look like internal bank reference codes,
+ * not human-readable merchant descriptions.
+ */
+function isBlobReference(line) {
+  return (
+    /^[A-Z0-9]{15,}$/.test(line) ||      // long alphanum blob
+    /^0{8,}/.test(line) ||                // leading zeros (cheque number)
+    /^IMEPS\d/i.test(line) ||             // ECP transaction ID
+    /^IMYCL\d/i.test(line) ||             // direct debit ref
+    /^BATIG\d/i.test(line) ||             // ACH batch ref
+    /^OUTWARD ACH FROM/i.test(line) ||
+    /^\d{4}XXXXXX/.test(line) ||          // masked account
+    /^FPX - /i.test(line) ||
+    /^XREF\d/i.test(line) ||
+    /^BAYARAN PO\d/i.test(line) ||
+    /^CHQB /i.test(line) ||               // cheque batch
+    /^QT \d/i.test(line) ||               // quotation ref
+    /^240\d{9,}/.test(line) ||            // EPF date-based ref
+    /^NO DEFINE$/i.test(line) ||
+    /^Balance\s+(?:B\/F|C\/F)/i.test(line)
+  );
+}
+
+// ── MAIN EXPORT ───────────────────────────────────────────────────────────────
+
+export async function parseStatementPDF(filePath) {
+  const buffer = fs.readFileSync(filePath);
+  const data = await pdf(buffer);
+  const rawText = data.text;
+
+  const result = {
+    bankName: 'Public Bank',
+    accountNumber: '',
+    accountHolder: 'WAN ADVERTISING',
+    statementDate: '',
+    openingBalance: null,
+    closingBalance: null,
+    totalWithdrawals: null,
+    totalDeposits: null,
+    transactions: [],
+  };
+
+  // ── 1. HEADER EXTRACTION ────────────────────────────────────────────────────
+  const rawLines = rawText.split('\n').map(l => l.trim()).filter(Boolean);
+
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = rawLines[i];
+
+    // Account number (may be on same line or next line after label)
+    const accSame = line.match(/(?:Nombor Akaun\s*\/?\s*Account Number)\s*(\d{10,12})/i);
+    if (accSame) {
+      result.accountNumber = accSame[1];
+    } else if (/Nombor Akaun/i.test(line) && i + 1 < rawLines.length) {
+      const next = rawLines[i + 1].trim();
+      if (/^\d{10,12}$/.test(next)) result.accountNumber = next;
+    }
+
+    // Statement date
+    const dateSame = line.match(/(?:Tarikh Penyata\s*\/?\s*Statement Date)\s*(\d{1,2}\s+[A-Za-z]+\s+\d{4})/i);
+    if (dateSame) {
+      result.statementDate = dateSame[1].trim();
+    } else if (/Tarikh Penyata/i.test(line) && i + 1 < rawLines.length) {
+      const next = rawLines[i + 1].trim();
+      if (/\d{1,2}\s+[A-Za-z]+\s+\d{4}/.test(next)) result.statementDate = next;
+    }
+
+    // Totals on the same label line (not always present)
+    const debitLabel = line.match(/Jumlah Debit\s*\/\s*Total Debits\s*([\d,]+\.\d{2})/i);
+    if (debitLabel) result.totalWithdrawals = parseFloat(debitLabel[1].replace(/,/g, ''));
+
+    const creditLabel = line.match(/Jumlah Kredit\s*\/\s*Total Credits\s*([\d,]+\.\d{2})/i);
+    if (creditLabel) result.totalDeposits = parseFloat(creditLabel[1].replace(/,/g, ''));
+
+    const closingLabel = line.match(/(?:Baki Penutup|Closing Balance)\s*(?:\/\s*Closing Balance)?\s*([\d,]+\.\d{2})/i);
+    if (closingLabel) result.closingBalance = parseFloat(closingLabel[1].replace(/,/g, ''));
+  }
+
+  // Summary block: "Baki Penutup\nJumlah Debit\n…\n27,077.23\n102,433.03\n…"
+  // Values appear as bare numbers right after the label block
+  if (result.closingBalance === null) {
+    const si = rawLines.findIndex(l => /Baki Penutup/i.test(l));
+    if (si >= 0) {
+      const candidates = [];
+      for (let j = si + 1; j < Math.min(si + 12, rawLines.length); j++) {
+        const m = rawLines[j].match(/^([\d,]+\.\d{2})$/);
+        if (m) candidates.push(parseFloat(m[1].replace(/,/g, '')));
+      }
+      if (result.closingBalance === null && candidates[0] != null) result.closingBalance = candidates[0];
+      if (result.totalWithdrawals === null && candidates[1] != null) result.totalWithdrawals = candidates[1];
+      if (result.totalDeposits === null && candidates[2] != null) result.totalDeposits = candidates[2];
+    }
+  }
+
+  // Opening balance from "Balance From Last Statement"
+  const openLine = rawLines.find(l => /Balance From Last Statement/i.test(l));
+  if (openLine) {
+    const m = openLine.match(/([\d,]+\.\d{2})\s*$/);
+    if (m) result.openingBalance = parseFloat(m[1].replace(/,/g, ''));
+  }
+
+  // Derive statement year
+  let statementYear = new Date().getFullYear();
+  if (result.statementDate) {
+    const ym = result.statementDate.match(/\d{4}/);
+    if (ym) statementYear = parseInt(ym[0], 10);
+  }
+
+  // ── 2. BUILD CLEAN WORK-LINE LIST ──────────────────────────────────────────
+  //
+  // Mark which lines follow a "Balance C/F" or "Balance B/F" line so we can
+  // skip the bare carry-forward balance value they print on the next line.
+  const skipIdx = new Set();
+  for (let i = 0; i < rawLines.length; i++) {
+    if (/Balance\s+(?:C\/F|B\/F)/i.test(rawLines[i])) {
+      skipIdx.add(i + 1);
+    }
+  }
+
+  const workLines = [];
+
+  for (let idx = 0; idx < rawLines.length; idx++) {
+    const line = rawLines[idx];
+
+    // Skip noise
+    if (isNoiseLine(line)) continue;
+
+    // Skip bare carry-forward balance values
+    if (skipIdx.has(idx) && BARE_AMT_RE.test(line)) continue;
+
+    // Page-1 WITH-DATE compact: "13/0240.00108,170.26DUITNOW TRSF CR 085377"
+    const p1d = line.match(P1_DATE_RE);
+    if (p1d) {
+      workLines.push({ type: 'date',    day: p1d[1], month: p1d[2] });
+      workLines.push({ type: 'amounts', amount: parseFloat(p1d[3].replace(/,/g, '')),
+                                        balance: parseFloat(p1d[4].replace(/,/g, '')) });
+      if (p1d[5].trim()) workLines.push({ type: 'keyword', raw: p1d[5].trim() });
+      continue;
+    }
+
+    // Page-1 NO-DATE compact: "2,706.00105,464.26DUITNOW TRSF DR 572854"
+    if (P1_NODATE_RE.test(line)) {
+      const split = line.match(
+        /^(\d{1,3}(?:,\d{3})*\.\d{2})(\d{1,3}(?:,\d{3})*\.\d{2})(.*)/
+      );
+      if (split) {
+        workLines.push({ type: 'amounts', amount: parseFloat(split[1].replace(/,/g, '')),
+                                          balance: parseFloat(split[2].replace(/,/g, '')) });
+        if (split[3].trim()) workLines.push({ type: 'keyword', raw: split[3].trim() });
+        continue;
+      }
+    }
+
+    // Date-only: "15/02"
+    const dom = line.match(DATE_ONLY_RE);
+    if (dom) {
+      workLines.push({ type: 'date', day: dom[1], month: dom[2] });
+      continue;
+    }
+
+    // Amount + Balance pair: "15.0098,954.26"
+    const abm = line.match(AMOUNT_BALANCE_RE);
+    if (abm) {
+      workLines.push({
+        type: 'amounts',
+        amount:  parseFloat(abm[1].replace(/,/g, '')),
+        balance: parseFloat(abm[2].replace(/,/g, '')),
+      });
+      continue;
+    }
+
+    // Known transaction keyword
+    if (startsWithKeyword(line)) {
+      workLines.push({ type: 'keyword', raw: line });
+      continue;
+    }
+
+    // Everything else is a description / payee line
+    workLines.push({ type: 'desc', raw: line });
+  }
+
+  // ── 3. STATE-MACHINE TRANSACTION BUILDER ───────────────────────────────────
+  //
+  // ADV is the only keyword that appears BEFORE its amount line.
+  // All other keywords follow their amount line.
+  //
+  const KEYWORD_BEFORE_AMOUNT = ['ADV'];
+
+  const rawTransactions = [];
+  let currentDate    = null;   // { day, month, year }
+  let pendingAmounts = null;   // { amount, balance } waiting to be claimed
+  let currentTx      = null;   // transaction being assembled
+
+  function flushCurrentTx() {
+    if (!currentTx) return;
+    const { keyword, amount, balance, descLines, date } = currentTx;
+    // Validate before saving
+    if (keyword && amount != null && amount !== 0 && date) {
+      const txType       = determineTxType(keyword);
+      const merchantName = extractMerchant(keyword, descLines);
+      const refNo        = extractRef(keyword);
+      const yyyy         = String(date.year);
+      const mm           = String(date.month).padStart(2, '0');
+      const dd           = String(date.day).padStart(2, '0');
+
+      rawTransactions.push({
+        transaction_date: `${yyyy}-${mm}-${dd}`,
+        merchant_name:    merchantName,
+        description:      [keyword, ...descLines].join(' ').replace(/\s+/g, ' ').trim(),
+        transaction_type: txType,
+        amount,
+        balance_after:    balance,
+        reference_no:     refNo,
+      });
+    }
+    currentTx = null;
+  }
+
+  for (let i = 0; i < workLines.length; i++) {
+    const wl = workLines[i];
+
+    // ── DATE ──────────────────────────────────────────────────────────────
+    if (wl.type === 'date') {
+      // A new date signals the start of a new day's block.
+      // Any open desc-only continuation for the previous tx is closed by
+      // the next amounts/keyword arrival, so just update the date.
+      currentDate = {
+        day:   parseInt(wl.day,   10),
+        month: parseInt(wl.month, 10),
+        year:  statementYear,
+      };
+      // If there's an open tx with no amounts yet (shouldn't happen on date change
+      // for normal keywords), close it to avoid cross-day contamination.
+      if (currentTx && currentTx.amount == null && !KEYWORD_BEFORE_AMOUNT.some(pfx => currentTx.keyword.startsWith(pfx))) {
+        flushCurrentTx();
+      }
+      continue;
+    }
+
+    // ── AMOUNTS ───────────────────────────────────────────────────────────
+    if (wl.type === 'amounts') {
+      if (currentTx && currentTx.amount == null) {
+        // Current tx was a KEYWORD_BEFORE_AMOUNT type waiting for its amount
+        currentTx.amount  = wl.amount;
+        currentTx.balance = wl.balance;
+        currentTx.date    = currentTx.date || currentDate;
+        pendingAmounts    = null;
+      } else {
+        // Normal case: amounts arrive before keyword — park them
+        flushCurrentTx();
+        pendingAmounts = { amount: wl.amount, balance: wl.balance };
+      }
+      continue;
+    }
+
+    // ── KEYWORD ───────────────────────────────────────────────────────────
+    if (wl.type === 'keyword') {
+      const kw = wl.raw;
+
+      // GST DR is a fee-marker line with 0.00 — skip it entirely
+      if (kw.startsWith('GST DR')) continue;
+
+      // Close any open transaction before starting a new one
+      flushCurrentTx();
+
+      const isBeforeAmt = KEYWORD_BEFORE_AMOUNT.some(pfx => kw.startsWith(pfx));
+
+      if (isBeforeAmt) {
+        // Amount will come on the NEXT amounts line
+        currentTx = {
+          keyword:   kw,
+          amount:    null,
+          balance:   null,
+          descLines: [],
+          date:      currentDate,
+        };
+      } else {
+        // Amounts should already be in pendingAmounts
+        currentTx = {
+          keyword:   kw,
+          amount:    pendingAmounts ? pendingAmounts.amount  : null,
+          balance:   pendingAmounts ? pendingAmounts.balance : null,
+          descLines: [],
+          date:      currentDate,
+        };
+        pendingAmounts = null;
+      }
+      continue;
+    }
+
+    // ── DESCRIPTION ───────────────────────────────────────────────────────
+    if (wl.type === 'desc') {
+      if (currentTx && !isBlobReference(wl.raw)) {
+        currentTx.descLines.push(wl.raw);
+      }
+      continue;
+    }
+  }
+
+  // Flush the last open transaction
+  flushCurrentTx();
+
+  result.transactions = rawTransactions;
+
+  // ── 4. FALLBACK TOTALS ────────────────────────────────────────────────────
+  if (result.totalWithdrawals === null) {
+    result.totalWithdrawals = rawTransactions
+      .filter(t => t.transaction_type === 'DEBIT')
+      .reduce((s, t) => s + t.amount, 0);
+  }
+  if (result.totalDeposits === null) {
+    result.totalDeposits = rawTransactions
+      .filter(t => t.transaction_type === 'CREDIT')
+      .reduce((s, t) => s + t.amount, 0);
+  }
+
+  return result;
+}
+
+export default { parseStatementPDF };
+

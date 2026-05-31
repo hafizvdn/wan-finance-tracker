@@ -1,0 +1,62 @@
+# Dependencies
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+.env.production.local
+
+# Build outputs
+/backend/dist/
+/frontend/dist/
+/frontend/build/
+.vite/
+
+# IDE
+.vscode/
+.idea/
+.DS_Store
+*.swp
+*.swo
+*~
+.editorconfig
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Database & sensitive files
+data/wan_advertising.db
+data/wan_advertising.db-*.backup
+*.db
+*.sqlite
+*.sqlite3
+
+# Uploaded files (user data - don't commit)
+uploads/
+exports/
+
+# Logs
+logs/
+*.log
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+.cache/
+
+# Testing
+coverage/
+.nyc_output/
+
+# Production
+.next/
+out/

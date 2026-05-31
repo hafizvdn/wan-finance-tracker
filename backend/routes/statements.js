@@ -1,0 +1,223 @@
+import { Router } from 'express';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
+import { fileURLToPath } from 'url';
+import pdf from 'pdf-parse';
+import { getDb } from '../database.js';
+import { parseStatementPDF as parsePublicBank } from '../utils/pdfParser.js';
+import { parseStatementPDF as parseMuamalat } from '../utils/pdfParserMuamalat.js';
+import { suggestCategory, loadRules } from '../utils/categorizer.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const router = Router();
+
+const storage = multer.diskStorage({
+  destination: path.join(__dirname, '..', '..', 'uploads', 'statements'),
+  filename: (req, file, cb) => {
+    const uniqueName = `${Date.now()}_${file.originalname}`;
+    cb(null, uniqueName);
+  },
+});
+
+const upload = multer({
+  storage,
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype === 'application/pdf') {
+      cb(null, true);
+    } else {
+      cb(new Error('Only PDF files are allowed'));
+    }
+  },
+  limits: { fileSize: 50 * 1024 * 1024 },
+});
+
+// POST /api/statements/upload
+router.post('/upload', upload.single('file'), async (req, res, next) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ success: false, error: 'No file uploaded' });
+    }
+
+    const filePath = req.file.path;
+    const fileName = req.file.originalname;
+    const requestedBankType = req.body.bank_type || 'PUBLIC_BANK'; // ✅ GET FROM USER
+
+    let parsed;
+    let bankType = requestedBankType;
+
+    // ✅ USE USER'S SELECTED BANK WITH FALLBACK
+    try {
+      if (bankType === 'BANK_MUAMALAT') {
+        parsed = await parseMuamalat(filePath);
+      } else if (bankType === 'PUBLIC_BANK') {
+        parsed = await parsePublicBank(filePath);
+      } else {
+        throw new Error(`Unknown bank type: ${bankType}`);
+      }
+    } catch (parseErr) {
+      // If parsing fails with selected bank, try the other one as fallback
+      console.warn(`Failed to parse as ${bankType}, trying fallback...`, parseErr.message);
+      try {
+        const fallbackBank = bankType === 'BANK_MUAMALAT' ? 'PUBLIC_BANK' : 'BANK_MUAMALAT';
+        if (fallbackBank === 'BANK_MUAMALAT') {
+          parsed = await parseMuamalat(filePath);
+        } else {
+          parsed = await parsePublicBank(filePath);
+        }
+        bankType = fallbackBank;
+      } catch (fallbackErr) {
+        throw new Error(`Unable to parse PDF as ${requestedBankType} or fallback. Please verify the file is a valid bank statement.`);
+      }
+    }
+
+    // ✅ REST OF CODE STAYS THE SAME
+    if (parsed.transactions.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'No transactions found in the PDF. Ensure this is a valid bank statement.',
+      });
+    }
+
+    const db = getDb();
+
+    let monthYear = parsed.monthYear;
+    if (!monthYear && parsed.transactions.length > 0) {
+      const firstDate = parsed.transactions[0].transaction_date;
+      monthYear = firstDate.substring(0, 7);
+    }
+    if (!monthYear) {
+      monthYear = new Date().toISOString().substring(0, 7);
+    }
+
+    if (req.body.month_year) {
+      monthYear = req.body.month_year;
+    }
+
+    const stmtResult = db.prepare(`
+      INSERT INTO statements (file_name, month_year, bank_name, account_number, account_holder,
+        opening_balance, closing_balance, total_withdrawals, total_deposits, status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PROCESSED')
+    `).run(
+      fileName,
+      monthYear,
+      parsed.bankName,
+      parsed.accountNumber || '',
+      parsed.accountHolder || '',
+      parsed.openingBalance,
+      parsed.closingBalance,
+      parsed.totalWithdrawals,
+      parsed.totalDeposits
+    );
+
+    const statementId = stmtResult.lastInsertRowid;
+
+    loadRules();
+
+    const insertTx = db.prepare(`
+      INSERT INTO transactions (statement_id, transaction_date, merchant_name, description,
+        transaction_type, amount, balance_after, reference_no, category_id, status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    let imported = 0;
+    let autoCategorized = 0;
+
+    const insertAll = db.transaction(() => {
+      for (const tx of parsed.transactions) {
+        const suggestion = suggestCategory(tx.merchant_name, tx.description);
+        const categoryId = suggestion ? suggestion.category_id : null;
+        const status = suggestion ? 'CATEGORIZED' : 'UNCATEGORIZED';
+
+        insertTx.run(
+          statementId,
+          tx.transaction_date,
+          tx.merchant_name,
+          tx.description || '',
+          tx.transaction_type,
+          tx.amount,
+          tx.balance_after,
+          tx.reference_no || '',
+          categoryId,
+          status
+        );
+
+        imported++;
+        if (suggestion) autoCategorized++;
+      }
+    });
+
+    insertAll();
+
+    res.json({
+      success: true,
+      data: {
+        statement_id: Number(statementId),
+        file_name: fileName,
+        month_year: monthYear,
+        bank_type: bankType,
+        bank_name: parsed.bankName,
+        imported,
+        auto_categorized: autoCategorized,
+        uncategorized: imported - autoCategorized,
+        opening_balance: parsed.openingBalance,
+        closing_balance: parsed.closingBalance,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ✅ REST OF ROUTES UNCHANGED
+router.get('/', (req, res, next) => {
+  try {
+    const db = getDb();
+    const statements = db.prepare(`
+      SELECT s.*,
+        (SELECT COUNT(*) FROM transactions WHERE statement_id = s.id) as transaction_count,
+        (SELECT COUNT(*) FROM transactions WHERE statement_id = s.id AND status = 'CATEGORIZED') as categorized_count
+      FROM statements s
+      ORDER BY s.month_year DESC, s.created_at DESC
+    `).all();
+
+    res.json({ success: true, data: statements });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/:id', (req, res, next) => {
+  try {
+    const db = getDb();
+    const statement = db.prepare(`
+      SELECT s.*,
+        (SELECT COUNT(*) FROM transactions WHERE statement_id = s.id) as transaction_count,
+        (SELECT COUNT(*) FROM transactions WHERE statement_id = s.id AND status = 'CATEGORIZED') as categorized_count
+      FROM statements s WHERE s.id = ?
+    `).get(req.params.id);
+
+    if (!statement) {
+      return res.status(404).json({ success: false, error: 'Statement not found' });
+    }
+
+    res.json({ success: true, data: statement });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/:id', (req, res, next) => {
+  try {
+    const db = getDb();
+    db.prepare('DELETE FROM transactions WHERE statement_id = ?').run(req.params.id);
+    db.prepare('DELETE FROM statements WHERE id = ?').run(req.params.id);
+    res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;

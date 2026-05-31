@@ -1,0 +1,475 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { getTransactions, updateTransaction, getCategories, bulkCategorize } from '../services/api';
+import { useAppContext } from '../App';
+
+export default function TransactionsList() {
+  const { selectedMonth, refreshKey, triggerRefresh } = useAppContext();
+  const [searchParams] = useSearchParams();
+
+  const [transactions, setTransactions] = useState([]);
+  const [categories, setCats] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [pagination, setPagination] = useState({ page: 1, total: 0, total_pages: 0, limit: 50 });
+
+  // Filters
+  const [search, setSearch] = useState('');
+  const [filterCategory, setFilterCategory] = useState('');
+  const [filterStatus, setFilterStatus] = useState(searchParams.get('status') || '');
+  const [filterType, setFilterType] = useState('');
+  const [sortBy, setSortBy] = useState('transaction_date');
+  const [sortOrder, setSortOrder] = useState('ASC');
+
+  // Modal
+  const [editingTx, setEditingTx] = useState(null);
+  const [editCategory, setEditCategory] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  // Bulk
+  const [selected, setSelected] = useState(new Set());
+  const [bulkCategory, setBulkCategory] = useState('');
+
+  const fetchTransactions = useCallback(async (page = 1) => {
+    setLoading(true);
+    try {
+      const params = {
+        page,
+        limit: 50,
+        sort_by: sortBy,
+        sort_order: sortOrder,
+      };
+      if (selectedMonth) params.month_year = selectedMonth;
+      if (search) params.search = search;
+      if (filterCategory) params.category_id = filterCategory;
+      if (filterStatus) params.status = filterStatus;
+      if (filterType) params.transaction_type = filterType;
+
+      const res = await getTransactions(params);
+      if (res.success) {
+        setTransactions(res.data);
+        setPagination(res.pagination);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedMonth, search, filterCategory, filterStatus, filterType, sortBy, sortOrder]);
+
+  useEffect(() => {
+    getCategories().then((res) => {
+      if (res.success) setCats(res.data);
+    });
+  }, []);
+
+  useEffect(() => {
+    fetchTransactions(1);
+  }, [fetchTransactions, refreshKey]);
+
+  function openEdit(tx) {
+    setEditingTx(tx);
+    setEditCategory(tx.category_id || '');
+    setEditNotes(tx.notes || '');
+  }
+
+  async function saveEdit() {
+    if (!editingTx) return;
+    setSaving(true);
+    try {
+      const res = await updateTransaction(editingTx.id, {
+        category_id: editCategory || null,
+        notes: editNotes,
+      });
+      if (res.success) {
+        setTransactions((prev) =>
+          prev.map((t) => (t.id === editingTx.id ? { ...t, ...res.data } : t))
+        );
+        setEditingTx(null);
+        triggerRefresh();
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // Navigate to next uncategorized after save
+  async function saveAndNext() {
+    if (!editingTx) return;
+    setSaving(true);
+    try {
+      const res = await updateTransaction(editingTx.id, {
+        category_id: editCategory || null,
+        notes: editNotes,
+      });
+      if (res.success) {
+        setTransactions((prev) =>
+          prev.map((t) => (t.id === editingTx.id ? { ...t, ...res.data } : t))
+        );
+
+        // Find next uncategorized
+        const currentIdx = transactions.findIndex((t) => t.id === editingTx.id);
+        const next = transactions.slice(currentIdx + 1).find((t) => t.status === 'UNCATEGORIZED');
+        if (next) {
+          openEdit(next);
+        } else {
+          setEditingTx(null);
+        }
+        triggerRefresh();
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function toggleSelect(id) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function selectAll() {
+    if (selected.size === transactions.length) {
+      setSelected(new Set());
+    } else {
+      setSelected(new Set(transactions.map((t) => t.id)));
+    }
+  }
+
+  async function handleBulkCategorize() {
+    if (selected.size === 0 || !bulkCategory) return;
+    try {
+      await bulkCategorize([...selected], parseInt(bulkCategory));
+      setSelected(new Set());
+      setBulkCategory('');
+      fetchTransactions(pagination.page);
+      triggerRefresh();
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  function handleSort(col) {
+    if (sortBy === col) {
+      setSortOrder((o) => (o === 'ASC' ? 'DESC' : 'ASC'));
+    } else {
+      setSortBy(col);
+      setSortOrder('ASC');
+    }
+  }
+
+  const SortArrow = ({ col }) => {
+    if (sortBy !== col) return null;
+    return <span className="ml-1">{sortOrder === 'ASC' ? '\u2191' : '\u2193'}</span>;
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-headline-md font-headline">Transactions</h2>
+        <p className="text-body-md text-on-surface-variant">
+          {pagination.total} total
+        </p>
+      </div>
+
+      {/* Filters */}
+      <div className="card">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <input
+            type="text"
+            placeholder="Search merchant..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="input-field"
+          />
+          <select
+            value={filterCategory}
+            onChange={(e) => setFilterCategory(e.target.value)}
+            className="select-field"
+          >
+            <option value="">All Categories</option>
+            <option value="uncategorized">Uncategorized</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>{c.category_name}</option>
+            ))}
+          </select>
+          <select
+            value={filterStatus}
+            onChange={(e) => setFilterStatus(e.target.value)}
+            className="select-field"
+          >
+            <option value="">All Status</option>
+            <option value="UNCATEGORIZED">Uncategorized</option>
+            <option value="CATEGORIZED">Categorized</option>
+            <option value="FLAGGED">Flagged</option>
+          </select>
+          <select
+            value={filterType}
+            onChange={(e) => setFilterType(e.target.value)}
+            className="select-field"
+          >
+            <option value="">All Types</option>
+            <option value="DEBIT">Debit</option>
+            <option value="CREDIT">Credit</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Bulk actions */}
+      {selected.size > 0 && (
+        <div className="card bg-primary-container/20 flex items-center gap-4 flex-wrap">
+          <p className="text-body-md font-semibold">{selected.size} selected</p>
+          <select
+            value={bulkCategory}
+            onChange={(e) => setBulkCategory(e.target.value)}
+            className="select-field w-auto"
+          >
+            <option value="">Assign category...</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>{c.category_name}</option>
+            ))}
+          </select>
+          <button
+            onClick={handleBulkCategorize}
+            disabled={!bulkCategory}
+            className={`btn-primary text-sm ${!bulkCategory ? 'opacity-50 cursor-not-allowed' : ''}`}
+          >
+            Apply
+          </button>
+          <button onClick={() => setSelected(new Set())} className="btn-secondary text-sm">
+            Clear Selection
+          </button>
+        </div>
+      )}
+
+      {/* Table */}
+      <div className="card p-0 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left">
+            <thead>
+              <tr>
+                <th className="table-header w-10">
+                  <input
+                    type="checkbox"
+                    checked={selected.size === transactions.length && transactions.length > 0}
+                    onChange={selectAll}
+                    className="w-4 h-4 accent-primary"
+                  />
+                </th>
+                <th className="table-header cursor-pointer select-none" onClick={() => handleSort('transaction_date')}>
+                  Date <SortArrow col="transaction_date" />
+                </th>
+                <th className="table-header cursor-pointer select-none" onClick={() => handleSort('merchant_name')}>
+                  Merchant <SortArrow col="merchant_name" />
+                </th>
+                <th className="table-header">Type</th>
+                <th className="table-header">Category</th>
+                <th className="table-header">Status</th>
+                <th className="table-header text-right cursor-pointer select-none" onClick={() => handleSort('amount')}>
+                  Amount <SortArrow col="amount" />
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={7} className="table-cell text-center py-12 text-on-surface-variant">
+                    Loading...
+                  </td>
+                </tr>
+              ) : transactions.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="table-cell text-center py-12 text-on-surface-variant">
+                    No transactions found.
+                  </td>
+                </tr>
+              ) : (
+                transactions.map((tx) => (
+                  <tr
+                    key={tx.id}
+                    className={`cursor-pointer transition-colors
+                      ${selected.has(tx.id) ? 'bg-primary-container/10' : 'hover:bg-surface-container-low'}`}
+                    onClick={() => openEdit(tx)}
+                  >
+                    <td className="table-cell" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={selected.has(tx.id)}
+                        onChange={() => toggleSelect(tx.id)}
+                        className="w-4 h-4 accent-primary"
+                      />
+                    </td>
+                    <td className="table-cell whitespace-nowrap text-body-md">{tx.transaction_date}</td>
+                    <td className="table-cell max-w-[240px] truncate text-body-md font-medium">
+                      {tx.merchant_name}
+                    </td>
+                    <td className="table-cell">
+                      <span className={`badge text-[11px] ${tx.transaction_type === 'CREDIT' ? 'bg-[#C8E6C9]' : 'bg-[#ffdad6]'}`}>
+                        {tx.transaction_type}
+                      </span>
+                    </td>
+                    <td className="table-cell">
+                      {tx.category_name ? (
+                        <span className="badge text-[11px]" style={{ background: tx.color_code || '#e2e2e2' }}>
+                          {tx.category_name}
+                        </span>
+                      ) : (
+                        <span className="text-on-surface-variant text-body-md">--</span>
+                      )}
+                    </td>
+                    <td className="table-cell">
+                      <StatusBadge status={tx.status} />
+                    </td>
+                    <td className="table-cell text-right font-semibold whitespace-nowrap text-body-md">
+                      {formatRM(tx.amount)}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Pagination */}
+      {pagination.total_pages > 1 && (
+        <div className="flex items-center justify-between">
+          <p className="text-body-md text-on-surface-variant">
+            Page {pagination.page} of {pagination.total_pages}
+          </p>
+          <div className="flex gap-2">
+            <button
+              onClick={() => fetchTransactions(pagination.page - 1)}
+              disabled={pagination.page <= 1}
+              className={`btn-secondary text-sm ${pagination.page <= 1 ? 'opacity-40 cursor-not-allowed' : ''}`}
+            >
+              Previous
+            </button>
+            <button
+              onClick={() => fetchTransactions(pagination.page + 1)}
+              disabled={pagination.page >= pagination.total_pages}
+              className={`btn-secondary text-sm ${pagination.page >= pagination.total_pages ? 'opacity-40 cursor-not-allowed' : ''}`}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Modal */}
+      {editingTx && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40">
+          <div
+            className="card w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <p className="text-headline-sm font-headline">Transaction Details</p>
+              <button
+                onClick={() => setEditingTx(null)}
+                className="w-8 h-8 flex items-center justify-center border-2 border-on-surface
+                  hover:bg-surface-container-high transition-colors text-on-surface text-lg font-bold"
+              >
+                x
+              </button>
+            </div>
+
+            <div className="space-y-3 mb-6">
+              <DetailRow label="Date" value={editingTx.transaction_date} />
+              <DetailRow label="Merchant" value={editingTx.merchant_name} />
+              <DetailRow label="Amount" value={formatRM(editingTx.amount)} />
+              <DetailRow label="Type" value={editingTx.transaction_type} />
+              {editingTx.reference_no && (
+                <DetailRow label="Reference" value={editingTx.reference_no} />
+              )}
+              {editingTx.balance_after != null && (
+                <DetailRow label="Balance After" value={formatRM(editingTx.balance_after)} />
+              )}
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <label className="block text-label-bold text-on-surface-variant uppercase tracking-wider mb-1.5">
+                  Category
+                </label>
+                <select
+                  value={editCategory}
+                  onChange={(e) => setEditCategory(e.target.value)}
+                  className="select-field"
+                >
+                  <option value="">-- Select Category --</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>{c.category_name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-label-bold text-on-surface-variant uppercase tracking-wider mb-1.5">
+                  Notes
+                </label>
+                <textarea
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  rows={3}
+                  placeholder="Add notes (optional)..."
+                  className="input-field resize-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex gap-3 mt-6">
+              <button
+                onClick={saveEdit}
+                disabled={saving}
+                className={`btn-primary flex-1 ${saving ? 'opacity-50' : ''}`}
+              >
+                {saving ? 'Saving...' : 'Save'}
+              </button>
+              <button
+                onClick={saveAndNext}
+                disabled={saving}
+                className={`btn-secondary flex-1 ${saving ? 'opacity-50' : ''}`}
+              >
+                Save & Next
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DetailRow({ label, value }) {
+  return (
+    <div className="flex items-start justify-between border-b border-surface-container-high pb-2">
+      <span className="text-body-md text-on-surface-variant flex-shrink-0 w-28">{label}</span>
+      <span className="text-body-md font-medium text-on-surface text-right break-all">{value}</span>
+    </div>
+  );
+}
+
+function StatusBadge({ status }) {
+  const styles = {
+    CATEGORIZED: 'bg-[#C8E6C9] text-[#1b5e20]',
+    UNCATEGORIZED: 'bg-[#fff3e0] text-[#e65100]',
+    FLAGGED: 'bg-[#ffdad6] text-[#93000a]',
+  };
+  return (
+    <span className={`badge text-[11px] ${styles[status] || 'bg-surface-container-high'}`}>
+      {status}
+    </span>
+  );
+}
+
+function formatRM(amount) {
+  return `RM ${Math.abs(amount || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
