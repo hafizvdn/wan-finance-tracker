@@ -34,15 +34,25 @@ import fs from 'fs';
 
 const TX_KEYWORDS = [
   'DUITNOW TRSF',
+  'DUITNOW QR RPP CR',  // Explicit DUITNOW QR RPP CREDIT variant
+  'DUITNOW QR RPP DR',  // Explicit DUITNOW QR RPP DEBIT variant
+  'DUITNOW QR RPP',     // Generic DUITNOW QR RPP (fallback if CR/DR missing)
+  'DUITNOW QR CR',      // Explicit DUITNOW QR CREDIT variant (non-RPP)
+  'DUITNOW QR DR',      // Explicit DUITNOW QR DEBIT variant (non-RPP)
+  'DUITNOW QR',         // Generic DUITNOW QR (catch remaining QR transactions)
+  'GIRO PYMT-ATM/EFT',  // GIRO PYMT-ATM/EFT (must come before generic GIRO PYMT)
   'GIRO PYMT',
   'CASH WDL',
   'DEP-ECP',
   'DEP-LOC',
   'TSFR FUND',
+  'DR MYDEBIT',       // DR MYDEBIT (must come before DR-ECP)
   'DR-ECP',
+  'PB DEBIT CARD',    // Visa/debit card transactions
   'CHQ PROCESS FEE',
-  'CHEQ ',       // space prevents matching "CHEQ STAMP" here (handled separately)
-  'CHEQ STAMP',
+  'CHEQ STAMP',       // Check CHEQ STAMP first (longer pattern)
+  'CHEQ',             // Then catch plain CHEQ (CHEQ 327589 etc.)
+  'SST DR',           // Service tax/fee
   'ADV',
   'GST DR',
 ];
@@ -84,6 +94,11 @@ const NOISE_PATTERNS = [
   /^PENYATA AKAUN/i,
   /^STATEMENT OF ACCOUNT/i,
   /^Jenis Akaun/i,
+  // Statement date values (BUG FIX: skip "12 May 2026" style dates)
+  /^\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{4}$/i,
+  /^\d{1,2}\/\d{2}\/\d{4}$/,  // DD/MM/YYYY format
+  // Reference lines that look like keywords but aren't (DUITNOW QR QR REF NO:xxx)
+  /^DUITNOW QR QR\s+/i,
   // Summary section
   /^RINGKASAN/i,
   /^SUMMARY/i,
@@ -156,7 +171,13 @@ function isNoiseLine(line) {
 }
 
 function startsWithKeyword(line) {
-  return TX_KEYWORDS.some(kw => line.startsWith(kw));
+  // More strict: keyword must be at START of line and followed by space or end
+  // This prevents matching "ADV" in "WAN AHMAD ASYRAF BIN WAN HUSSIN ADV"
+  return TX_KEYWORDS.some(kw => {
+    if (!line.startsWith(kw)) return false;
+    const nextChar = line[kw.length];
+    return nextChar === undefined || /\s/.test(nextChar);
+  });
 }
 
 /**
@@ -165,9 +186,32 @@ function startsWithKeyword(line) {
  * TSFR FUND CR is credit; TSFR FUND DR is debit.
  */
 function determineTxType(keyword) {
-  if (/\bCR\b/i.test(keyword)) return 'CREDIT';
+  // Check specific prefixes first (highest priority)
+  if (/^DUITNOW QR RPP CR/i.test(keyword)) {
+    console.log(`[DEBUG] DUITNOW QR RPP CR detected: "${keyword.substring(0, 50)}" → CREDIT`);
+    return 'CREDIT';
+  }
+  if (/^DUITNOW QR RPP DR/i.test(keyword)) {
+    console.log(`[DEBUG] DUITNOW QR RPP DR detected: "${keyword.substring(0, 50)}" → DEBIT`);
+    return 'DEBIT';
+  }
+  if (/^DUITNOW QR CR/i.test(keyword)) {
+    console.log(`[DEBUG] DUITNOW QR CR detected: "${keyword.substring(0, 50)}" → CREDIT`);
+    return 'CREDIT';
+  }
+  if (/^DUITNOW QR DR/i.test(keyword)) {
+    console.log(`[DEBUG] DUITNOW QR DR detected: "${keyword.substring(0, 50)}" → DEBIT`);
+    return 'DEBIT';
+  }
+  // Then check deposit types (always credit)
   if (/DEP-ECP|DEP-LOC/i.test(keyword)) return 'CREDIT';
+  // Then check generic patterns
   if (/TSFR FUND CR/i.test(keyword)) return 'CREDIT';
+  if (/\bCR\b/i.test(keyword)) {
+    console.log(`[DEBUG] Generic CR detected: "${keyword.substring(0, 50)}" → CREDIT`);
+    return 'CREDIT';
+  }
+  console.log(`[DEBUG] No match, defaulting to DEBIT: "${keyword.substring(0, 50)}"`);
   return 'DEBIT';
 }
 
@@ -222,11 +266,14 @@ function extractRef(keyword) {
 /**
  * Returns true for lines that look like internal bank reference codes,
  * not human-readable merchant descriptions.
+ * BUG FIX: Detect date+reference patterns like "20260413PBBEMYKL010ORM23104598"
  */
 function isBlobReference(line) {
   return (
     /^[A-Z0-9]{15,}$/.test(line) ||      // long alphanum blob
     /^0{8,}/.test(line) ||                // leading zeros (cheque number)
+    /^\d{8}[A-Z0-9]{10,}$/.test(line) ||  // date+ref format (e.g., "20260413PBBEMYKL...")
+    /^20\d{6}[A-Z0-9]{8,}$/.test(line) || // YYYYMMDD + reference
     /^IMEPS\d/i.test(line) ||             // ECP transaction ID
     /^IMYCL\d/i.test(line) ||             // direct debit ref
     /^BATIG\d/i.test(line) ||             // ACH batch ref
@@ -337,6 +384,16 @@ export async function parseStatementPDF(filePath) {
     }
   }
 
+  // Correct year assignment function for Public Bank
+  // Statement covers 13th of previous month to 12th of statement month
+  function assignYear(txMonth, statementMonth, statementYear) {
+    if (txMonth <= statementMonth) {
+      return statementYear;        // same year as statement
+    } else {
+      return statementYear - 1;    // previous year (e.g. Dec in a Jan statement)
+    }
+  }
+
   // ── 2. BUILD CLEAN WORK-LINE LIST ──────────────────────────────────────────
   //
   // Mark which lines follow a "Balance C/F" or "Balance B/F" line so we can
@@ -349,15 +406,23 @@ export async function parseStatementPDF(filePath) {
   }
 
   const workLines = [];
+  let skippedNoise = 0;
+  let skippedBalance = 0;
 
   for (let idx = 0; idx < rawLines.length; idx++) {
     const line = rawLines[idx];
 
     // Skip noise
-    if (isNoiseLine(line)) continue;
+    if (isNoiseLine(line)) {
+      skippedNoise++;
+      continue;
+    }
 
     // Skip bare carry-forward balance values
-    if (skipIdx.has(idx) && BARE_AMT_RE.test(line)) continue;
+    if (skipIdx.has(idx) && BARE_AMT_RE.test(line)) {
+      skippedBalance++;
+      continue;
+    }
 
     // Page-1 WITH-DATE compact: "13/0240.00108,170.26DUITNOW TRSF CR 085377"
     const p1d = line.match(P1_DATE_RE);
@@ -425,18 +490,29 @@ export async function parseStatementPDF(filePath) {
   let currentDate = null;   // { day, month, year }
   let pendingAmounts = null;   // { amount, balance } waiting to be claimed
   let currentTx = null;   // transaction being assembled
+  let flushedCount = 0;
+  const flushReasons = {};
 
-  function flushCurrentTx() {
+  function flushCurrentTx(reason = 'normal') {
     if (!currentTx) return;
+    flushedCount++;
+    flushReasons[reason] = (flushReasons[reason] || 0) + 1;
+
     const { keyword, amount, balance, descLines, date } = currentTx;
+
     // Validate before saving
-    if (keyword && amount != null && amount !== 0 && date) {
+    if (keyword && amount != null && date) {
       const txType = determineTxType(keyword);
       const merchantName = extractMerchant(keyword, descLines);
       const refNo = extractRef(keyword);
       const yyyy = String(date.year);
       const mm = String(date.month).padStart(2, '0');
       const dd = String(date.day).padStart(2, '0');
+
+      // Log suspicious amounts to debug merchant type issues
+      if ([32.00, 22.00, 0.00, 0.50].includes(amount)) {
+        console.log(`[SAVE] ${dd}/${mm} | ${merchantName.substring(0, 30).padEnd(30)} | RM ${amount.toFixed(2).padStart(8)} | ${txType.padEnd(6)} | kw: ${keyword.substring(0, 40)}`);
+      }
 
       rawTransactions.push({
         transaction_date: `${yyyy}-${mm}-${dd}`,
@@ -447,6 +523,12 @@ export async function parseStatementPDF(filePath) {
         balance_after: balance,
         reference_no: refNo,
       });
+    } else {
+      // Track why this transaction was rejected (only log first few to avoid spam)
+      if (flushedCount < 10) {
+        const issue = !keyword ? 'NO_KEYWORD' : amount == null ? 'NO_AMOUNT' : amount === 0 ? 'ZERO_AMOUNT' : 'NO_DATE';
+        console.log(`  ⚠️  Rejected (${issue}): keyword="${keyword?.substring(0, 15)}" amount=${amount} date=${date?.day}/${date?.month}`);
+      }
     }
     currentTx = null;
   }
@@ -460,7 +542,7 @@ export async function parseStatementPDF(filePath) {
       // Any open desc-only continuation for the previous tx is closed by
       // the next amounts/keyword arrival, so just update the date.
       const txMonth = parseInt(wl.month, 10);
-      const txYear = txMonth === statementMonth ? statementYear : statementYear - 1;
+      const txYear = assignYear(txMonth, statementMonth, statementYear);
 
       currentDate = {
         day: parseInt(wl.day, 10),
@@ -470,7 +552,7 @@ export async function parseStatementPDF(filePath) {
       // If there's an open tx with no amounts yet (shouldn't happen on date change
       // for normal keywords), close it to avoid cross-day contamination.
       if (currentTx && currentTx.amount == null && !KEYWORD_BEFORE_AMOUNT.some(pfx => currentTx.keyword.startsWith(pfx))) {
-        flushCurrentTx();
+        flushCurrentTx('date_change');
       }
       continue;
     }
@@ -485,7 +567,7 @@ export async function parseStatementPDF(filePath) {
         pendingAmounts = null;
       } else {
         // Normal case: amounts arrive before keyword — park them
-        flushCurrentTx();
+        flushCurrentTx('new_amounts');
         pendingAmounts = { amount: wl.amount, balance: wl.balance };
       }
       continue;
@@ -515,7 +597,7 @@ export async function parseStatementPDF(filePath) {
       }
 
       // Close any open transaction before starting a new one
-      flushCurrentTx();
+      flushCurrentTx('new_keyword_arriving');
 
       const isBeforeAmt = KEYWORD_BEFORE_AMOUNT.some(pfx => kw.startsWith(pfx));
 
@@ -552,9 +634,33 @@ export async function parseStatementPDF(filePath) {
   }
 
   // Flush the last open transaction
-  flushCurrentTx();
+  flushCurrentTx('end_of_worklines');
 
   result.transactions = rawTransactions;
+
+  // ── DEBUG LOGGING ─────────────────────────────────────────
+  console.log(`\n📊 Public Bank Parser Debug Report:`);
+  console.log(`  Raw lines: ${rawLines.length}`);
+  console.log(`  Skipped noise: ${skippedNoise}`);
+  console.log(`  Skipped balance: ${skippedBalance}`);
+  console.log(`  Work lines created: ${workLines.length}`);
+  console.log(`  Avg lines/tx: ${(workLines.length / Math.max(rawTransactions.length, 1)).toFixed(1)}`);
+  console.log(`  Total flush calls: ${flushedCount}`);
+  console.log(`  Transactions SAVED: ${rawTransactions.length}`);
+  const debitCount = rawTransactions.filter(tx => tx.transaction_type === 'DEBIT').length;
+  const creditCount = rawTransactions.filter(tx => tx.transaction_type === 'CREDIT').length;
+  console.log(`  ✅ Debits: ${debitCount} (expected 178, missing ${Math.max(0, 178 - debitCount)})`);
+  console.log(`  ✅ Credits: ${creditCount} (expected 169, missing ${Math.max(0, 169 - creditCount)})`);
+  console.log(`  Expected: ~347 (178 debits + 169 credits)`);
+  console.log(`  📈 Flush breakdown:`, flushReasons);
+
+  // Show first 5 transactions to verify structure
+  if (rawTransactions.length > 0) {
+    console.log(`\n  📋 First 3 transactions:`);
+    rawTransactions.slice(0, 3).forEach((tx, i) => {
+      console.log(`    [${i+1}] ${tx.transaction_date} | ${tx.transaction_type} | ${tx.amount} | ${tx.merchant_name.substring(0, 30)}`);
+    });
+  }
 
   // ── 4. FALLBACK TOTALS ────────────────────────────────────────────────────
   if (result.totalWithdrawals === null) {

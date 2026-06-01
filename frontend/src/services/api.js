@@ -6,12 +6,13 @@ const api = axios.create({
 });
 
 // --- Statements ---
-export async function uploadStatement(file, bankType = 'PUBLIC_BANK') {
+export async function uploadStatement(file, bankType = 'PUBLIC_BANK', queryParam = '') {
   const formData = new FormData();
   formData.append('file', file);
   formData.append('bank_type', bankType);
 
-  const res = await axios.post('/api/statements/upload', formData, {
+  const url = `/api/statements/upload${queryParam}`;
+  const res = await axios.post(url, formData, {
     headers: { 'Content-Type': 'multipart/form-data' }
   });
   return res.data;
@@ -285,6 +286,13 @@ export const advancesAPI = {
   create: (data) => api.post('/payroll/advances', data),
   getAll: (params) => api.get('/payroll/advances', { params }),
   update: (id, data) => api.put(`/payroll/advances/${id}`, data),
+};
+
+// ===== STATEMENTS API OBJECT =====
+export const statementsAPI = {
+  getAll: (params) => api.get('/statements', { params }),
+  getById: (id) => api.get(`/statements/${id}`),
+  delete: (id) => api.delete(`/statements/${id}`),
 };
 
 export default api;

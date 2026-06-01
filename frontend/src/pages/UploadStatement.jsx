@@ -1,7 +1,7 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { uploadStatement } from '../services/api';
+import { uploadStatement, statementsAPI } from '../services/api';
 import { useAppContext } from '../App';
 
 export default function UploadStatement() {
@@ -12,9 +12,27 @@ export default function UploadStatement() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [bankType, setBankType] = useState('PUBLIC_BANK');
+  const [recentStatements, setRecentStatements] = useState([]);
+  const [duplicateWarning, setDuplicateWarning] = useState(null);
+  const [forceUpload, setForceUpload] = useState(false);
   const fileRef = useRef();
   const navigate = useNavigate();
   const { triggerRefresh } = useAppContext();
+
+  useEffect(() => {
+    fetchRecentStatements();
+  }, []);
+
+  async function fetchRecentStatements() {
+    try {
+      const res = await statementsAPI.getAll();
+      if (res.data && res.data.data) {
+        setRecentStatements(res.data.data.slice(0, 5));
+      }
+    } catch (err) {
+      console.error('Failed to fetch recent statements:', err);
+    }
+  }
 
   function handleDrop(e) {
     e.preventDefault();
@@ -41,17 +59,37 @@ export default function UploadStatement() {
     setUploading(true);
     setError('');
     setResult(null);
+    setDuplicateWarning(null);
 
     try {
-      const res = await uploadStatement(file, bankType);
+      const queryParam = forceUpload ? '?force=true' : '';
+      const res = await uploadStatement(file, bankType, queryParam);
       if (res.success) {
         setResult(res.data);
+        setForceUpload(false);
+        fetchRecentStatements();
         triggerRefresh();
       } else {
-        setError(res.error || 'Upload failed.');
+        // Handle duplicate warnings
+        if (res.warning) {
+          setDuplicateWarning(res);
+        } else {
+          setError(res.error || 'Upload failed.');
+        }
       }
     } catch (err) {
-      setError(err.response?.data?.error || err.message || 'Upload failed.');
+      const errorData = err.response?.data;
+
+      // Handle exact file duplicate (block, no option to force)
+      if (errorData?.duplicate && !errorData?.warning) {
+        setError(errorData.error || 'This file has already been uploaded.');
+      }
+      // Handle month duplicate (show warning modal)
+      else if (errorData?.duplicate && errorData?.warning) {
+        setDuplicateWarning(errorData);
+      } else {
+        setError(errorData?.error || err.message || 'Upload failed.');
+      }
     } finally {
       setUploading(false);
     }
@@ -61,6 +99,14 @@ export default function UploadStatement() {
     setFile(null);
     setResult(null);
     setError('');
+    setDuplicateWarning(null);
+    setForceUpload(false);
+  }
+
+  function confirmForceUpload() {
+    setForceUpload(true);
+    setDuplicateWarning(null);
+    handleUpload();
   }
 
   if (result) {
@@ -97,6 +143,42 @@ export default function UploadStatement() {
     );
   }
 
+  // ═══════════════════════════════════════════════════════════════
+  // 🛡️ DUPLICATE WARNING MODAL
+  // ═══════════════════════════════════════════════════════════════
+  if (duplicateWarning) {
+    return (
+      <div className="max-w-2xl mx-auto space-y-6">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-surface-container rounded-lg border-2 border-warning p-6 max-w-md">
+            <p className="text-headline-sm font-headline text-on-surface mb-4">
+              ⚠️ Duplicate Statement?
+            </p>
+            <p className="text-body-md text-on-surface mb-6">
+              A statement for <strong>{duplicateWarning.existing_month || 'this month'}</strong> from{' '}
+              <strong>{duplicateWarning.bank}</strong> already exists.
+            </p>
+            <p className="text-body-sm text-on-surface-variant mb-6">
+              Uploading again may create duplicate transactions. Are you sure?
+            </p>
+            <div className="flex gap-3">
+              <button
+                onClick={confirmForceUpload}
+                disabled={uploading}
+                className="btn-primary flex-1"
+              >
+                {uploading ? 'Processing...' : 'Force Upload'}
+              </button>
+              <button onClick={reset} className="btn-secondary flex-1">
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-2xl mx-auto space-y-6">
       <div>
@@ -105,6 +187,37 @@ export default function UploadStatement() {
           {t('common.import')} to import transactions.
         </p>
       </div>
+
+      {/* 🛡️ Recently Uploaded Statements */}
+      {recentStatements.length > 0 && (
+        <div className="card">
+          <p className="text-headline-sm font-headline mb-4">Recently Uploaded</p>
+          <div className="overflow-x-auto border-2 border-on-surface">
+            <table className="w-full text-left">
+              <thead>
+                <tr className="bg-surface-container">
+                  <th className="px-4 py-2 text-body-sm font-semibold">Month</th>
+                  <th className="px-4 py-2 text-body-sm font-semibold">Bank</th>
+                  <th className="px-4 py-2 text-body-sm font-semibold">Transactions</th>
+                  <th className="px-4 py-2 text-body-sm font-semibold">Date</th>
+                </tr>
+              </thead>
+              <tbody>
+                {recentStatements.map((stmt) => (
+                  <tr key={stmt.id} className="border-t border-on-surface hover:bg-surface-container-low">
+                    <td className="px-4 py-2 text-body-sm">{stmt.month_year}</td>
+                    <td className="px-4 py-2 text-body-sm">{stmt.bank_name}</td>
+                    <td className="px-4 py-2 text-body-sm">{stmt.transaction_count || 0}</td>
+                    <td className="px-4 py-2 text-body-sm text-on-surface-variant">
+                      {new Date(stmt.upload_date).toLocaleDateString('en-MY')}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Bank Selector */}
       <div className="card">

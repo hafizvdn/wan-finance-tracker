@@ -33,7 +33,24 @@ export async function parseStatementPDF(filePath) {
   if (accMatch) result.accountNumber = accMatch[1];
 
   const periodMatch = flatText.match(/Tempoh Penyata\s*\/\s*Statement Period\s*(\d{1,2}\/\d{2}\/\d{4})\s+(\d{1,2}\/\d{2}\/\d{4})/i);
-  if (periodMatch) result.statementDate = `${periodMatch[1]} - ${periodMatch[2]}`;
+  let statementYear = new Date().getFullYear();
+  let statementMonth = new Date().getMonth() + 1;
+  if (periodMatch) {
+    result.statementDate = `${periodMatch[1]} - ${periodMatch[2]}`;
+    // Extract year and month from end date (DD/MM/YYYY)
+    const endDateParts = periodMatch[2].split('/');
+    statementYear = parseInt(endDateParts[2], 10);
+    statementMonth = parseInt(endDateParts[1], 10);
+  }
+
+  // Correct year assignment function
+  function assignYear(txMonth, statementMonth, statementYear) {
+    if (txMonth <= statementMonth) {
+      return statementYear;
+    } else {
+      return statementYear - 1;
+    }
+  }
 
   const openBalMatch = flatText.match(/BALANCE\s+B\/F.*?(\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2})/i);
   if (openBalMatch) result.openingBalance = parseFloat(openBalMatch[1].replace(/,/g, ''));
@@ -69,7 +86,10 @@ export async function parseStatementPDF(filePath) {
     const dateMatch = dateChunk.match(/^(\d{1,2})\/(\d{2})\/(\d{2})\b/);
     if (!dateMatch) continue;
 
-    const dateStr = `20${dateMatch[3]}-${dateMatch[2]}-${dateMatch[1].padStart(2, '0')}`;
+    const txDay = dateMatch[1].padStart(2, '0');
+    const txMonth = parseInt(dateMatch[2], 10);
+    const txYear = assignYear(txMonth, statementMonth, statementYear);
+    const dateStr = `${txYear}-${dateMatch[2]}-${txDay}`;
     const chunkAfterDate = dateChunk.substring(dateMatch[0].length);
 
     // 4. STEP 2 SPLIT: Split by Keywords inside the Date block

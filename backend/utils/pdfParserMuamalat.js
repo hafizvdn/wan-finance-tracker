@@ -15,13 +15,22 @@ export async function parseStatementPDF(filePath) {
   const accountNumber = extractAccountNumber(text);
   const period = extractPeriodRange(text);
 
+  // Extract statement year and month from end date (DD/MM/YYYY)
+  let statementYear = new Date().getFullYear();
+  let statementMonth = new Date().getMonth() + 1;
+  if (period.endDate) {
+    const endDateParts = period.endDate.split('/');
+    statementYear = parseInt(endDateParts[2], 10);
+    statementMonth = parseInt(endDateParts[1], 10);
+  }
+
   const pages = extractAllTransactionPages(text);
   const allTransactions = [];
   let openingBalance = 0;
   let closingBalance = 0;
 
   for (let pageIdx = 0; pageIdx < pages.length; pageIdx++) {
-    const pageResult = parsePageTransactions(pages[pageIdx]);
+    const pageResult = parsePageTransactions(pages[pageIdx], statementMonth, statementYear);
 
     if (pageIdx === 0 && pageResult.transactions.length > 0) {
       openingBalance = pageResult.openingBalance;
@@ -100,7 +109,16 @@ function extractAllTransactionPages(fullText) {
   return pages;
 }
 
-function parsePageTransactions(pageText) {
+// Correct year assignment function for Bank Muamalat
+function assignYear(txMonth, statementMonth, statementYear) {
+  if (txMonth <= statementMonth) {
+    return statementYear;
+  } else {
+    return statementYear - 1;
+  }
+}
+
+function parsePageTransactions(pageText, statementMonth, statementYear) {
   const lines = pageText
     .split('\n')
     .map(l => l.trim())
@@ -244,7 +262,18 @@ function parsePageTransactions(pageText) {
   let closingBalance = 0;
 
   for (let i = 0; i < txCount; i++) {
-    const date = dates[i];
+    // Convert date from DD/MM/YY to YYYY-MM-DD with correct year logic
+    const dateMatch = dates[i].match(/^(\d{1,2})\/(\d{2})\/(\d{2})$/);
+    let date = dates[i];
+    if (dateMatch) {
+      const day = dateMatch[1].padStart(2, '0');
+      const month = parseInt(dateMatch[2], 10);
+      const year = parseInt(`20${dateMatch[3]}`, 10);
+      // Apply correct year assignment based on statement month
+      const correctYear = assignYear(month, statementMonth, statementYear);
+      date = `${correctYear}-${dateMatch[2]}-${day}`;
+    }
+
     const description = descriptions[i];
     const withdrawal = withdrawals[i] || 0;
     const deposit = deposits[i] || 0;

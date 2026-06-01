@@ -2,6 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import pdf from 'pdf-parse';
 import { getDb } from '../database.js';
@@ -46,10 +47,34 @@ router.post('/upload', upload.single('file'), async (req, res, next) => {
     const fileName = req.file.originalname;
     const requestedBankType = req.body.bank_type || 'PUBLIC_BANK'; // ✅ GET FROM USER
 
+    // ═══════════════════════════════════════════════════════════════
+    // 🛡️ LAYER 1 & 2: FILE HASH & MONTH DUPLICATE DETECTION
+    // ═══════════════════════════════════════════════════════════════
+    // Read file buffer from disk for hash calculation
+    const fileBuffer = fs.readFileSync(filePath);
+    const fileHash = crypto.createHash('sha256').update(fileBuffer).digest('hex');
+    const db = getDb();
+
+    // Check Layer 1: Exact file duplicate (by hash)
+    const existingByHash = db.prepare(
+      'SELECT id, file_name, month_year FROM statements WHERE file_hash = ?'
+    ).get(fileHash);
+
+    if (existingByHash) {
+      fs.unlinkSync(filePath); // Clean up uploaded file
+      return res.status(400).json({
+        success: false,
+        error: `This exact file was already uploaded (${existingByHash.month_year} — ${existingByHash.file_name})`,
+        duplicate: true,
+        existing_statement_id: existingByHash.id
+      });
+    }
+
     let parsed;
     let bankType = requestedBankType;
 
     // ✅ USE USER'S SELECTED BANK WITH FALLBACK
+    console.log(`📄 Parsing PDF as ${bankType}...`);
     try {
       if (bankType === 'BANK_MUAMALAT') {
         parsed = await parseMuamalat(filePath);
@@ -58,9 +83,10 @@ router.post('/upload', upload.single('file'), async (req, res, next) => {
       } else {
         throw new Error(`Unknown bank type: ${bankType}`);
       }
+      console.log(`✅ Parsed successfully: ${parsed.transactions.length} transactions found`);
     } catch (parseErr) {
       // If parsing fails with selected bank, try the other one as fallback
-      console.warn(`Failed to parse as ${bankType}, trying fallback...`, parseErr.message);
+      console.warn(`⚠️ Failed to parse as ${bankType}, trying fallback...`, parseErr.message);
       try {
         const fallbackBank = bankType === 'BANK_MUAMALAT' ? 'PUBLIC_BANK' : 'BANK_MUAMALAT';
         if (fallbackBank === 'BANK_MUAMALAT') {
@@ -69,6 +95,7 @@ router.post('/upload', upload.single('file'), async (req, res, next) => {
           parsed = await parsePublicBank(filePath);
         }
         bankType = fallbackBank;
+        console.log(`✅ Fallback parsing succeeded: ${parsed.transactions.length} transactions found`);
       } catch (fallbackErr) {
         throw new Error(`Unable to parse PDF as ${requestedBankType} or fallback. Please verify the file is a valid bank statement.`);
       }
@@ -81,8 +108,6 @@ router.post('/upload', upload.single('file'), async (req, res, next) => {
         error: 'No transactions found in the PDF. Ensure this is a valid bank statement.',
       });
     }
-
-    const db = getDb();
 
     let monthYear = parsed.monthYear;
     if (!monthYear && parsed.transactions.length > 0) {
@@ -97,10 +122,30 @@ router.post('/upload', upload.single('file'), async (req, res, next) => {
       monthYear = req.body.month_year;
     }
 
+    // ═══════════════════════════════════════════════════════════════
+    // 🛡️ LAYER 2: CHECK BY MONTH + BANK (allow force override)
+    // ═══════════════════════════════════════════════════════════════
+    const existingByMonth = db.prepare(
+      'SELECT id, file_name FROM statements WHERE month_year = ? AND bank_name = ?'
+    ).get(monthYear, parsed.bankName);
+
+    const forceUpload = req.query.force === 'true';
+
+    if (existingByMonth && !forceUpload) {
+      fs.unlinkSync(filePath); // Clean up uploaded file
+      return res.status(400).json({
+        success: false,
+        error: `A statement for ${monthYear} from ${parsed.bankName} already exists`,
+        duplicate: true,
+        warning: true,
+        existing_statement_id: existingByMonth.id
+      });
+    }
+
     const stmtResult = db.prepare(`
       INSERT INTO statements (file_name, month_year, bank_name, account_number, account_holder,
-        opening_balance, closing_balance, total_withdrawals, total_deposits, status)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PROCESSED')
+        opening_balance, closing_balance, total_withdrawals, total_deposits, file_hash, status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PROCESSED')
     `).run(
       fileName,
       monthYear,
@@ -110,7 +155,8 @@ router.post('/upload', upload.single('file'), async (req, res, next) => {
       parsed.openingBalance,
       parsed.closingBalance,
       parsed.totalWithdrawals,
-      parsed.totalDeposits
+      parsed.totalDeposits,
+      fileHash
     );
 
     const statementId = stmtResult.lastInsertRowid;
@@ -131,6 +177,7 @@ router.post('/upload', upload.single('file'), async (req, res, next) => {
     let autoCategorized = 0;
     let matched = 0;
     let flagged = 0;
+    let skipped = 0; // Layer 3: Duplicate transaction counter
 
     const insertAll = db.transaction(() => {
       for (const tx of parsed.transactions) {
@@ -148,6 +195,24 @@ router.post('/upload', upload.single('file'), async (req, res, next) => {
           // Exact match found - update existing payroll transaction's statement_id
           updateStatementId.run(statementId, matchResult);
           matched++;
+          continue;
+        }
+
+        // ═══════════════════════════════════════════════════════════════
+        // 🛡️ LAYER 3: TRANSACTION DEDUPLICATION
+        // ═══════════════════════════════════════════════════════════════
+        const existingTx = db.prepare(`
+          SELECT id FROM transactions
+          WHERE transaction_date = ?
+          AND amount = ?
+          AND transaction_type = ?
+          AND merchant_name = ?
+          AND (reference_no = ? OR (reference_no IS NULL AND ? IS NULL))
+        `).get(tx.transaction_date, tx.amount, tx.transaction_type, tx.merchant_name, tx.reference_no || null, tx.reference_no || null);
+
+        if (existingTx) {
+          // Transaction already exists - skip it silently
+          skipped++;
           continue;
         }
 
@@ -187,6 +252,7 @@ router.post('/upload', upload.single('file'), async (req, res, next) => {
         matched,
         new: imported,
         flagged,
+        skipped,
         auto_categorized: autoCategorized,
         uncategorized: imported - autoCategorized,
         opening_balance: parsed.openingBalance,
@@ -194,6 +260,11 @@ router.post('/upload', upload.single('file'), async (req, res, next) => {
       },
     });
   } catch (err) {
+    console.error('❌ Upload error:', {
+      message: err.message,
+      code: err.code,
+      stack: err.stack
+    });
     next(err);
   }
 });

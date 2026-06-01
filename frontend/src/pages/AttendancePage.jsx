@@ -386,7 +386,9 @@ function MonthlyHeatmap({ currentMonth, allRecords, staff }) {
 
   return (
     <div className="card">
-      <p className="text-headline-sm font-headline mb-4">Monthly Attendance Heatmap</p>
+      <p className="text-headline-sm font-headline mb-4">
+        Attendance Heatmap — {new Date(currentMonth + '-01').toLocaleDateString('en-MY', { month: 'long', year: 'numeric' })}
+      </p>
       <div className="grid grid-cols-7 gap-1">
         {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
           <div key={day} className="text-center text-label-bold text-on-surface-variant text-[11px] py-1">
@@ -402,8 +404,38 @@ function MonthlyHeatmap({ currentMonth, allRecords, staff }) {
           </div>
         ))}
       </div>
-      <div className="mt-4 text-body-sm text-on-surface-variant">
-        <p>Green = All present | Yellow = Half day | Red = Absent | Grey dashed = No records | Light grey = Future</p>
+      <div className="mt-6 space-y-3">
+        <p className="text-label-bold text-on-surface-variant uppercase text-[11px]">Legend:</p>
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 bg-primary-container border-2 border-primary rounded"></div>
+            <span className="text-body-sm">All Present</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 bg-[#fff9c4] border-2 border-on-surface rounded"></div>
+            <span className="text-body-sm">Partial</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 bg-error-container border-2 border-error rounded"></div>
+            <span className="text-body-sm">Absent</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 bg-surface border-2 border-dashed border-on-surface-variant rounded"></div>
+            <span className="text-body-sm">No Records</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 bg-surface border-2 border-on-surface-variant rounded"></div>
+            <span className="text-body-sm">Future</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 bg-surface-container text-on-surface-variant font-bold flex items-center justify-center text-[10px]">OFF</div>
+            <span className="text-body-sm">Friday OFF</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 bg-[#FFF59D] border-2 border-[#F57F17] rounded"></div>
+            <span className="text-body-sm">Half Day</span>
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -411,6 +443,8 @@ function MonthlyHeatmap({ currentMonth, allRecords, staff }) {
 
 function StaffAttendanceBars({ allRecords, staff, currentMonth }) {
   const today = new Date().toISOString().slice(0, 10);
+  const displayMonth = currentMonth || new Date().toISOString().slice(0, 7);
+  const displayMonthLabel = new Date(displayMonth + '-01').toLocaleDateString('en-MY', { month: 'long', year: 'numeric' });
 
   const getStaffRate = (staffId) => {
     let totalWorkingDays = 0;
@@ -444,7 +478,12 @@ function StaffAttendanceBars({ allRecords, staff, currentMonth }) {
 
   return (
     <div className="card">
-      <p className="text-headline-sm font-headline mb-4">Staff Attendance Rate</p>
+      <div className="mb-4">
+        <p className="text-headline-sm font-headline">Staff Attendance Rate</p>
+        <p style={{ fontSize: '11px', color: '#737a61', marginTop: '2px' }}>
+          {displayMonthLabel}
+        </p>
+      </div>
       <div className="space-y-3">
         {staff.map(member => {
           const rate = getStaffRate(member.id);

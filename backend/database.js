@@ -471,6 +471,10 @@ export async function initializeDatabase() {
   try { wrapper.exec('ALTER TABLE transactions ADD COLUMN reference_type TEXT'); } catch(e) { /* already exists */ }
   try { wrapper.exec('ALTER TABLE transactions ADD COLUMN reference_id INTEGER'); } catch(e) { /* already exists */ }
 
+  // Add file_hash column to statements table for duplicate detection
+  try { wrapper.exec('ALTER TABLE statements ADD COLUMN file_hash TEXT'); } catch(e) { /* already exists */ }
+  try { wrapper.exec('CREATE UNIQUE INDEX idx_statements_file_hash ON statements(file_hash)'); } catch(e) { /* already exists */ }
+
   // Seed "Salary Advance" category if it doesn't exist
   const advCatCount = wrapper.prepare("SELECT COUNT(*) as cnt FROM categories WHERE category_name = 'Salary Advance'").get();
   if (advCatCount.cnt === 0) {
