@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts';
 import { useNavigate } from 'react-router-dom';
 import { getDashboard } from '../services/api';
@@ -11,6 +12,7 @@ const CHART_COLORS = [
 ];
 
 export default function Dashboard() {
+  const { t } = useTranslation();
   const { selectedMonth, refreshKey } = useAppContext();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -29,7 +31,7 @@ export default function Dashboard() {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="text-on-surface-variant text-body-lg">Loading dashboard...</div>
+        <div className="text-on-surface-variant text-body-lg">{t('common.loading')}</div>
       </div>
     );
   }
@@ -38,13 +40,13 @@ export default function Dashboard() {
     return (
       <div className="flex flex-col items-center justify-center h-64 gap-6">
         <div className="text-center">
-          <p className="text-headline-md font-headline text-on-surface mb-2">No data yet</p>
+          <p className="text-headline-md font-headline text-on-surface mb-2">{t('common.error')}</p>
           <p className="text-body-lg text-on-surface-variant">
-            Upload a bank statement to get started.
+            {t('nav.payroll')} to get started.
           </p>
         </div>
         <button onClick={() => navigate('/upload')} className="btn-primary">
-          Upload Statement
+          {t('nav.finance')}
         </button>
       </div>
     );
@@ -68,22 +70,22 @@ export default function Dashboard() {
       {/* Summary cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-gutter">
         <SummaryCard
-          label="TOTAL INCOME"
+          label="Income"
           value={formatRM(summary.total_income)}
           accent="bg-[#C8E6C9]"
         />
         <SummaryCard
-          label="TOTAL EXPENSES"
+          label="Expenses"
           value={formatRM(summary.total_expenses)}
           accent="bg-[#FF6B6B]"
         />
         <SummaryCard
-          label="NET POSITION"
+          label="Net"
           value={formatRM(summary.net_profit)}
           accent={summary.net_profit >= 0 ? 'bg-primary-container' : 'bg-error-container'}
         />
         <SummaryCard
-          label="STAFF PAYROLL"
+          label="Payroll"
           value={formatRM(summary.staff_salary_total)}
           sub={`${summary.staff_count} staff`}
           accent="bg-[#AA96DA]"

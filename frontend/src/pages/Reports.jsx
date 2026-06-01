@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { getDashboard, generatePDFReport, generateExcelReport } from '../services/api';
 import { useAppContext } from '../App';
 
 export default function Reports() {
+  const { t } = useTranslation();
   const { selectedMonth, refreshKey } = useAppContext();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -43,7 +45,7 @@ export default function Reports() {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <p className="text-on-surface-variant text-body-lg">Loading report data...</p>
+        <p className="text-on-surface-variant text-body-lg">{t('common.loading')}</p>
       </div>
     );
   }
@@ -51,7 +53,7 @@ export default function Reports() {
   if (!data || data.summary.total_transactions === 0) {
     return (
       <div className="flex items-center justify-center h-64">
-        <p className="text-on-surface-variant text-body-lg">No transaction data available for reports.</p>
+        <p className="text-on-surface-variant text-body-lg">{t('common.error')}</p>
       </div>
     );
   }

@@ -1,9 +1,11 @@
 import React, { useState, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { uploadStatement } from '../services/api';
 import { useAppContext } from '../App';
 
 export default function UploadStatement() {
+  const { t } = useTranslation();
   const [file, setFile] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -66,11 +68,11 @@ export default function UploadStatement() {
       <div className="max-w-2xl mx-auto space-y-6">
         <div className="card">
           <div className="w-full h-1.5 bg-primary-container -mt-card -mx-card mb-4" style={{ width: 'calc(100% + 48px)' }} />
-          <p className="text-headline-md font-headline mb-4">Statement Imported</p>
+          <p className="text-headline-md font-headline mb-4">{t('common.success')}</p>
 
           <div className="space-y-3 text-body-lg">
             <Row label="File" value={result.file_name} />
-            <Row label="Period" value={result.month_year} />
+            <Row label={t('common.month')} value={result.month_year} />
             <Row label="Total Imported" value={String(result.imported)} />
             <Row label="Auto-categorized" value={String(result.auto_categorized)} />
             <Row label="Needs Review" value={String(result.uncategorized)} />
@@ -84,10 +86,10 @@ export default function UploadStatement() {
 
           <div className="flex gap-3 mt-6">
             <button onClick={() => navigate('/transactions')} className="btn-primary">
-              Review Transactions
+              {t('nav.payroll')}
             </button>
             <button onClick={reset} className="btn-secondary">
-              Upload Another
+              {t('common.cancel')}
             </button>
           </div>
         </div>
@@ -98,9 +100,9 @@ export default function UploadStatement() {
   return (
     <div className="max-w-2xl mx-auto space-y-6">
       <div>
-        <h2 className="text-headline-md font-headline">Upload Bank Statement</h2>
+        <h2 className="text-headline-md font-headline">{t('nav.finance')}</h2>
         <p className="text-body-lg text-on-surface-variant mt-1">
-          Upload a PDF bank statement to import transactions.
+          {t('common.import')} to import transactions.
         </p>
       </div>
 

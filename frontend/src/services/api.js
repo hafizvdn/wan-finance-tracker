@@ -105,4 +105,184 @@ export async function generateExcelReport(monthYear) {
   window.URL.revokeObjectURL(url);
 }
 
+// ========== PAYROLL MODULE ==========
+
+// --- Staff ---
+export async function getStaffList(params = {}) {
+  const res = await api.get('/payroll/staff', { params });
+  return res.data;
+}
+export async function getStaff(id) {
+  const res = await api.get(`/payroll/staff/${id}`);
+  return res.data;
+}
+export async function createStaff(data) {
+  const res = await api.post('/payroll/staff', data);
+  return res.data;
+}
+export async function updateStaff(id, data) {
+  const res = await api.put(`/payroll/staff/${id}`, data);
+  return res.data;
+}
+export async function deleteStaff(id) {
+  const res = await api.delete(`/payroll/staff/${id}`);
+  return res.data;
+}
+
+// --- Attendance ---
+export async function recordAttendance(data) {
+  const res = await api.post('/payroll/attendance', data);
+  return res.data;
+}
+export async function bulkRecordAttendance(data) {
+  const res = await api.post('/payroll/attendance/bulk', data);
+  return res.data;
+}
+export async function getAttendance(params = {}) {
+  const res = await api.get('/payroll/attendance', { params });
+  return res.data;
+}
+export async function updateAttendance(id, data) {
+  const res = await api.put(`/payroll/attendance/${id}`, data);
+  return res.data;
+}
+export async function deleteAttendance(id) {
+  const res = await api.delete(`/payroll/attendance/${id}`);
+  return res.data;
+}
+
+// --- Overtime ---
+export async function recordOvertime(data) {
+  const res = await api.post('/payroll/overtime', data);
+  return res.data;
+}
+export async function getOvertime(params = {}) {
+  const res = await api.get('/payroll/overtime', { params });
+  return res.data;
+}
+export async function updateOvertime(id, data) {
+  const res = await api.put(`/payroll/overtime/${id}`, data);
+  return res.data;
+}
+export async function deleteOvertime(id) {
+  const res = await api.delete(`/payroll/overtime/${id}`);
+  return res.data;
+}
+
+// --- Advances ---
+export async function createAdvance(data) {
+  const res = await api.post('/payroll/advances', data);
+  return res.data;
+}
+export async function getAdvances(params = {}) {
+  const res = await api.get('/payroll/advances', { params });
+  return res.data;
+}
+export async function updateAdvance(id, data) {
+  const res = await api.put(`/payroll/advances/${id}`, data);
+  return res.data;
+}
+
+// --- Payroll ---
+export async function getPayrollDashboard(month) {
+  const params = month ? { month } : {};
+  const res = await api.get('/payroll/dashboard', { params });
+  return res.data;
+}
+export async function generatePayroll(data) {
+  const res = await api.post('/payroll/generate', data);
+  return res.data;
+}
+export async function getPayrollRecords(params = {}) {
+  const res = await api.get('/payroll/records', { params });
+  return res.data;
+}
+export async function getPayrollRecord(id) {
+  const res = await api.get(`/payroll/records/${id}`);
+  return res.data;
+}
+export async function updatePayrollRecord(id, data) {
+  const res = await api.put(`/payroll/records/${id}`, data);
+  return res.data;
+}
+export async function markPayrollPaid(id, data) {
+  const res = await api.post(`/payroll/records/${id}/mark-paid`, data);
+  return res.data;
+}
+
+// --- Payroll Config ---
+export async function getPayrollConfig(month) {
+  const params = month ? { month } : {};
+  const res = await api.get('/payroll/config', { params });
+  return res.data;
+}
+export async function savePayrollConfig(data) {
+  const res = await api.post('/payroll/config', data);
+  return res.data;
+}
+
+// --- Leave ---
+export async function getLeaveBalance(staffId, year) {
+  const res = await api.get(`/payroll/leave/${staffId}/${year}`);
+  return res.data;
+}
+export async function setLeaveAllocation(staffId, data) {
+  const res = await api.post(`/payroll/leave/${staffId}`, data);
+  return res.data;
+}
+
+// ===== PAYROLL API OBJECT (for use in new pages) =====
+export const payrollAPI = {
+  // Dashboard
+  getDashboard: (params) => api.get('/payroll/dashboard', { params }),
+  generate: (data) => api.post('/payroll/generate', data),
+
+  // Records
+  getRecords: (params) => api.get('/payroll/records', { params }),
+  getRecordById: (id) => api.get(`/payroll/records/${id}`),
+  updateRecord: (id, data) => api.put(`/payroll/records/${id}`, data),
+  markAsPaid: (id, data) => api.post(`/payroll/records/${id}/mark-paid`, data),
+
+  // Config
+  getConfig: (params) => api.get('/payroll/config', { params }),
+  setConfig: (data) => api.post('/payroll/config', data),
+
+  // Leave
+  getLeaveBalance: (staffId, year) => api.get(`/payroll/leave/${staffId}/${year}`),
+  setLeaveAllocation: (staffId, data) => api.post(`/payroll/leave/${staffId}`, data),
+};
+
+// ===== STAFF API OBJECT =====
+export const staffAPI = {
+  getAll: (params) => api.get('/payroll/staff', { params }),
+  getById: (id) => api.get(`/payroll/staff/${id}`),
+  create: (data) => api.post('/payroll/staff', data),
+  update: (id, data) => api.put(`/payroll/staff/${id}`, data),
+  delete: (id) => api.delete(`/payroll/staff/${id}`),
+};
+
+// ===== ATTENDANCE API OBJECT =====
+export const attendanceAPI = {
+  create: (data) => api.post('/payroll/attendance', data),
+  bulkCreate: (data) => api.post('/payroll/attendance/bulk', data),
+  getAll: (params) => api.get('/payroll/attendance', { params }),
+  update: (id, data) => api.put(`/payroll/attendance/${id}`, data),
+  delete: (id) => api.delete(`/payroll/attendance/${id}`),
+};
+
+// ===== OVERTIME API OBJECT =====
+export const overtimeAPI = {
+  create: (data) => api.post('/payroll/overtime', data),
+  getAll: (params) => api.get('/payroll/overtime', { params }),
+  update: (id, data) => api.put(`/payroll/overtime/${id}`, data),
+  delete: (id) => api.delete(`/payroll/overtime/${id}`),
+};
+
+// ===== ADVANCES API OBJECT =====
+export const advancesAPI = {
+  create: (data) => api.post('/payroll/advances', data),
+  getAll: (params) => api.get('/payroll/advances', { params }),
+  update: (id, data) => api.put(`/payroll/advances/${id}`, data),
+};
+
 export default api;

@@ -9,6 +9,11 @@ import transactionsRouter from './routes/transactions.js';
 import categoriesRouter from './routes/categories.js';
 import dashboardRouter from './routes/dashboard.js';
 import reportsRouter from './routes/reports.js';
+import staffRouter from './routes/staff.js';
+import attendanceRouter from './routes/attendance.js';
+import overtimeRouter from './routes/overtime.js';
+import advancesRouter from './routes/advances.js';
+import payrollRouter from './routes/payroll.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -55,6 +60,11 @@ app.use('/api/transactions', transactionsRouter);
 app.use('/api/categories', categoriesRouter);
 app.use('/api/dashboard', dashboardRouter);
 app.use('/api/reports', reportsRouter);
+app.use('/api/payroll/staff', staffRouter);
+app.use('/api/payroll/attendance', attendanceRouter);
+app.use('/api/payroll/overtime', overtimeRouter);
+app.use('/api/payroll/advances', advancesRouter);
+app.use('/api/payroll', payrollRouter);
 
 // Health check
 app.get('/api/health', (req, res) => {

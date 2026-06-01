@@ -352,9 +352,11 @@ export async function parseStatementPDF(filePath) {
     // Page-1 WITH-DATE compact: "13/0240.00108,170.26DUITNOW TRSF CR 085377"
     const p1d = line.match(P1_DATE_RE);
     if (p1d) {
-      workLines.push({ type: 'date',    day: p1d[1], month: p1d[2] });
-      workLines.push({ type: 'amounts', amount: parseFloat(p1d[3].replace(/,/g, '')),
-                                        balance: parseFloat(p1d[4].replace(/,/g, '')) });
+      workLines.push({ type: 'date', day: p1d[1], month: p1d[2] });
+      workLines.push({
+        type: 'amounts', amount: parseFloat(p1d[3].replace(/,/g, '')),
+        balance: parseFloat(p1d[4].replace(/,/g, ''))
+      });
       if (p1d[5].trim()) workLines.push({ type: 'keyword', raw: p1d[5].trim() });
       continue;
     }
@@ -365,8 +367,10 @@ export async function parseStatementPDF(filePath) {
         /^(\d{1,3}(?:,\d{3})*\.\d{2})(\d{1,3}(?:,\d{3})*\.\d{2})(.*)/
       );
       if (split) {
-        workLines.push({ type: 'amounts', amount: parseFloat(split[1].replace(/,/g, '')),
-                                          balance: parseFloat(split[2].replace(/,/g, '')) });
+        workLines.push({
+          type: 'amounts', amount: parseFloat(split[1].replace(/,/g, '')),
+          balance: parseFloat(split[2].replace(/,/g, ''))
+        });
         if (split[3].trim()) workLines.push({ type: 'keyword', raw: split[3].trim() });
         continue;
       }
@@ -384,7 +388,7 @@ export async function parseStatementPDF(filePath) {
     if (abm) {
       workLines.push({
         type: 'amounts',
-        amount:  parseFloat(abm[1].replace(/,/g, '')),
+        amount: parseFloat(abm[1].replace(/,/g, '')),
         balance: parseFloat(abm[2].replace(/,/g, '')),
       });
       continue;
@@ -408,30 +412,30 @@ export async function parseStatementPDF(filePath) {
   const KEYWORD_BEFORE_AMOUNT = ['ADV'];
 
   const rawTransactions = [];
-  let currentDate    = null;   // { day, month, year }
+  let currentDate = null;   // { day, month, year }
   let pendingAmounts = null;   // { amount, balance } waiting to be claimed
-  let currentTx      = null;   // transaction being assembled
+  let currentTx = null;   // transaction being assembled
 
   function flushCurrentTx() {
     if (!currentTx) return;
     const { keyword, amount, balance, descLines, date } = currentTx;
     // Validate before saving
     if (keyword && amount != null && amount !== 0 && date) {
-      const txType       = determineTxType(keyword);
+      const txType = determineTxType(keyword);
       const merchantName = extractMerchant(keyword, descLines);
-      const refNo        = extractRef(keyword);
-      const yyyy         = String(date.year);
-      const mm           = String(date.month).padStart(2, '0');
-      const dd           = String(date.day).padStart(2, '0');
+      const refNo = extractRef(keyword);
+      const yyyy = String(date.year);
+      const mm = String(date.month).padStart(2, '0');
+      const dd = String(date.day).padStart(2, '0');
 
       rawTransactions.push({
         transaction_date: `${yyyy}-${mm}-${dd}`,
-        merchant_name:    merchantName,
-        description:      [keyword, ...descLines].join(' ').replace(/\s+/g, ' ').trim(),
+        merchant_name: merchantName,
+        description: [keyword, ...descLines].join(' ').replace(/\s+/g, ' ').trim(),
         transaction_type: txType,
         amount,
-        balance_after:    balance,
-        reference_no:     refNo,
+        balance_after: balance,
+        reference_no: refNo,
       });
     }
     currentTx = null;
@@ -446,9 +450,9 @@ export async function parseStatementPDF(filePath) {
       // Any open desc-only continuation for the previous tx is closed by
       // the next amounts/keyword arrival, so just update the date.
       currentDate = {
-        day:   parseInt(wl.day,   10),
+        day: parseInt(wl.day, 10),
         month: parseInt(wl.month, 10),
-        year:  statementYear,
+        year: statementYear,
       };
       // If there's an open tx with no amounts yet (shouldn't happen on date change
       // for normal keywords), close it to avoid cross-day contamination.
@@ -462,10 +466,10 @@ export async function parseStatementPDF(filePath) {
     if (wl.type === 'amounts') {
       if (currentTx && currentTx.amount == null) {
         // Current tx was a KEYWORD_BEFORE_AMOUNT type waiting for its amount
-        currentTx.amount  = wl.amount;
+        currentTx.amount = wl.amount;
         currentTx.balance = wl.balance;
-        currentTx.date    = currentTx.date || currentDate;
-        pendingAmounts    = null;
+        currentTx.date = currentTx.date || currentDate;
+        pendingAmounts = null;
       } else {
         // Normal case: amounts arrive before keyword — park them
         flushCurrentTx();
@@ -479,7 +483,23 @@ export async function parseStatementPDF(filePath) {
       const kw = wl.raw;
 
       // GST DR is a fee-marker line with 0.00 — skip it entirely
-      if (kw.startsWith('GST DR')) continue;
+      // Include GST entries but mark them clearly
+      if (kw.startsWith('GST DR')) {
+        const yyyy = String(currentDate?.year || statementYear);
+        const mm = String(currentDate?.month || 1).padStart(2, '0');
+        const dd = String(currentDate?.day || 1).padStart(2, '0');
+
+        rawTransactions.push({
+          transaction_date: `${yyyy}-${mm}-${dd}`,
+          merchant_name: 'GST Adjustment/Fee',
+          description: kw,
+          transaction_type: 'DEBIT',
+          amount: 0.00,
+          balance_after: pendingAmounts?.balance || null,
+          reference_no: 'TAX_SYSTEM',
+        });
+        continue;
+      }
 
       // Close any open transaction before starting a new one
       flushCurrentTx();
@@ -489,20 +509,20 @@ export async function parseStatementPDF(filePath) {
       if (isBeforeAmt) {
         // Amount will come on the NEXT amounts line
         currentTx = {
-          keyword:   kw,
-          amount:    null,
-          balance:   null,
+          keyword: kw,
+          amount: null,
+          balance: null,
           descLines: [],
-          date:      currentDate,
+          date: currentDate,
         };
       } else {
         // Amounts should already be in pendingAmounts
         currentTx = {
-          keyword:   kw,
-          amount:    pendingAmounts ? pendingAmounts.amount  : null,
-          balance:   pendingAmounts ? pendingAmounts.balance : null,
+          keyword: kw,
+          amount: pendingAmounts ? pendingAmounts.amount : null,
+          balance: pendingAmounts ? pendingAmounts.balance : null,
           descLines: [],
-          date:      currentDate,
+          date: currentDate,
         };
         pendingAmounts = null;
       }

@@ -8,6 +8,7 @@ import { getDb } from '../database.js';
 import { parseStatementPDF as parsePublicBank } from '../utils/pdfParser.js';
 import { parseStatementPDF as parseMuamalat } from '../utils/pdfParserMuamalat.js';
 import { suggestCategory, loadRules } from '../utils/categorizer.js';
+import { findMatchingPayrollTransaction } from '../utils/reconciliation.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -122,11 +123,35 @@ router.post('/upload', upload.single('file'), async (req, res, next) => {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
+    const updateStatementId = db.prepare(`
+      UPDATE transactions SET statement_id = ? WHERE id = ?
+    `);
+
     let imported = 0;
     let autoCategorized = 0;
+    let matched = 0;
+    let flagged = 0;
 
     const insertAll = db.transaction(() => {
       for (const tx of parsed.transactions) {
+        // Try to match against existing payroll/advance transactions
+        // Pass: amount, bank transaction date (for advance matching), statement month (for payroll window)
+        const matchResult = findMatchingPayrollTransaction(tx.amount, tx.transaction_date, monthYear);
+
+        if (matchResult === 'NEEDS_REVIEW') {
+          // Multiple matches found - skip this transaction, flag for manual review
+          flagged++;
+          continue;
+        }
+
+        if (matchResult !== null) {
+          // Exact match found - update existing payroll transaction's statement_id
+          updateStatementId.run(statementId, matchResult);
+          matched++;
+          continue;
+        }
+
+        // No match - create new transaction as usual
         const suggestion = suggestCategory(tx.merchant_name, tx.description);
         const categoryId = suggestion ? suggestion.category_id : null;
         const status = suggestion ? 'CATEGORIZED' : 'UNCATEGORIZED';
@@ -159,7 +184,9 @@ router.post('/upload', upload.single('file'), async (req, res, next) => {
         month_year: monthYear,
         bank_type: bankType,
         bank_name: parsed.bankName,
-        imported,
+        matched,
+        new: imported,
+        flagged,
         auto_categorized: autoCategorized,
         uncategorized: imported - autoCategorized,
         opening_balance: parsed.openingBalance,
@@ -212,9 +239,36 @@ router.get('/:id', (req, res, next) => {
 router.delete('/:id', (req, res, next) => {
   try {
     const db = getDb();
-    db.prepare('DELETE FROM transactions WHERE statement_id = ?').run(req.params.id);
-    db.prepare('DELETE FROM statements WHERE id = ?').run(req.params.id);
-    res.json({ success: true });
+    const statementId = req.params.id;
+
+    const statement = db.prepare('SELECT * FROM statements WHERE id = ?').get(statementId);
+    if (!statement) {
+      return res.status(404).json({ success: false, error: 'Statement not found' });
+    }
+
+    const deleteCascade = db.transaction(() => {
+      // Collect all transaction IDs belonging to this statement
+      const txIds = db
+        .prepare('SELECT id FROM transactions WHERE statement_id = ?')
+        .all(statementId)
+        .map((r) => r.id);
+
+      // Delete all child records for each transaction
+      const delFiles = db.prepare('DELETE FROM transaction_files WHERE transaction_id = ?');
+      const delStaff = db.prepare('DELETE FROM staff_payments WHERE transaction_id = ?');
+      for (const txId of txIds) {
+        delFiles.run(txId);
+        delStaff.run(txId);
+      }
+
+      // Now safe to delete the transactions and the statement
+      db.prepare('DELETE FROM transactions WHERE statement_id = ?').run(statementId);
+      db.prepare('DELETE FROM statements WHERE id = ?').run(statementId);
+    });
+
+    deleteCascade();
+
+    res.json({ success: true, deleted: statementId });
   } catch (err) {
     next(err);
   }

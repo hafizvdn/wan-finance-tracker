@@ -312,6 +312,173 @@ export async function initializeDatabase() {
     insertRules();
   }
 
+  // ========== PAYROLL MODULE TABLES ==========
+
+  wrapper.exec(`
+    CREATE TABLE IF NOT EXISTS staff (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      employee_id TEXT UNIQUE NOT NULL,
+      name TEXT NOT NULL,
+      ic_number TEXT,
+      phone TEXT,
+      email TEXT,
+      address TEXT,
+      emergency_contact TEXT,
+      position TEXT,
+      department TEXT,
+      join_date DATE,
+      base_salary REAL NOT NULL,
+      status TEXT DEFAULT 'ACTIVE',
+      bank_account_number TEXT,
+      bank_name TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  wrapper.exec(`
+    CREATE TABLE IF NOT EXISTS attendance_records (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      staff_id INTEGER NOT NULL,
+      date DATE NOT NULL,
+      check_in TEXT,
+      check_out TEXT,
+      status TEXT NOT NULL,
+      leave_type TEXT,
+      notes TEXT,
+      created_by TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (staff_id) REFERENCES staff(id),
+      UNIQUE (staff_id, date)
+    )
+  `);
+
+  wrapper.exec(`
+    CREATE TABLE IF NOT EXISTS overtime_records (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      staff_id INTEGER NOT NULL,
+      date DATE NOT NULL,
+      start_time TEXT NOT NULL,
+      end_time TEXT NOT NULL,
+      total_hours REAL NOT NULL,
+      multiplier REAL DEFAULT 1.5,
+      calculated_amount REAL,
+      notes TEXT,
+      created_by TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (staff_id) REFERENCES staff(id)
+    )
+  `);
+
+  wrapper.exec(`
+    CREATE TABLE IF NOT EXISTS salary_advances (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      staff_id INTEGER NOT NULL,
+      amount REAL NOT NULL,
+      date_requested DATE NOT NULL,
+      date_given DATE,
+      status TEXT DEFAULT 'PENDING',
+      notes TEXT,
+      transaction_id INTEGER,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (staff_id) REFERENCES staff(id),
+      FOREIGN KEY (transaction_id) REFERENCES transactions(id)
+    )
+  `);
+
+  wrapper.exec(`
+    CREATE TABLE IF NOT EXISTS leave_balance (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      staff_id INTEGER NOT NULL,
+      year INTEGER NOT NULL,
+      leave_type TEXT NOT NULL,
+      allocated INTEGER DEFAULT 0,
+      used INTEGER DEFAULT 0,
+      notes TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (staff_id) REFERENCES staff(id),
+      UNIQUE (staff_id, year, leave_type)
+    )
+  `);
+
+  wrapper.exec(`
+    CREATE TABLE IF NOT EXISTS payroll_records (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      staff_id INTEGER NOT NULL,
+      month_year TEXT NOT NULL,
+      base_salary REAL,
+      total_overtime REAL DEFAULT 0,
+      allowances REAL DEFAULT 0,
+      absence_days INTEGER DEFAULT 0,
+      absence_deduction REAL DEFAULT 0,
+      half_day_count INTEGER DEFAULT 0,
+      half_day_deduction REAL DEFAULT 0,
+      advances_deduction REAL DEFAULT 0,
+      other_deductions REAL DEFAULT 0,
+      gross_salary REAL,
+      total_deductions REAL,
+      net_salary REAL,
+      status TEXT DEFAULT 'DRAFT',
+      payment_date DATE,
+      payment_method TEXT,
+      transaction_id INTEGER,
+      notes TEXT,
+      calculated_by TEXT,
+      calculated_at DATETIME,
+      approved_by TEXT,
+      approved_at DATETIME,
+      paid_by TEXT,
+      paid_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (staff_id) REFERENCES staff(id),
+      FOREIGN KEY (transaction_id) REFERENCES transactions(id),
+      UNIQUE (staff_id, month_year)
+    )
+  `);
+
+  wrapper.exec(`
+    CREATE TABLE IF NOT EXISTS payroll_config (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      month_year TEXT UNIQUE NOT NULL,
+      working_days INTEGER DEFAULT 26,
+      notes TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  // Payroll module indexes
+  const payrollIndexes = [
+    'CREATE INDEX IF NOT EXISTS idx_staff_status ON staff(status)',
+    'CREATE INDEX IF NOT EXISTS idx_staff_department ON staff(department)',
+    'CREATE INDEX IF NOT EXISTS idx_attendance_staff_date ON attendance_records(staff_id, date)',
+    'CREATE INDEX IF NOT EXISTS idx_overtime_staff_date ON overtime_records(staff_id, date)',
+    'CREATE INDEX IF NOT EXISTS idx_advances_staff_status ON salary_advances(staff_id, status)',
+    'CREATE INDEX IF NOT EXISTS idx_leave_staff_year ON leave_balance(staff_id, year)',
+    'CREATE INDEX IF NOT EXISTS idx_payroll_staff_month ON payroll_records(staff_id, month_year)',
+    'CREATE INDEX IF NOT EXISTS idx_payroll_status ON payroll_records(status)',
+  ];
+  for (const idx of payrollIndexes) {
+    try { wrapper.exec(idx); } catch(e) { /* ignore */ }
+  }
+
+  // Add reference columns to transactions table (safe to run multiple times)
+  try { wrapper.exec('ALTER TABLE transactions ADD COLUMN reference_type TEXT'); } catch(e) { /* already exists */ }
+  try { wrapper.exec('ALTER TABLE transactions ADD COLUMN reference_id INTEGER'); } catch(e) { /* already exists */ }
+
+  // Seed "Salary Advance" category if it doesn't exist
+  const advCatCount = wrapper.prepare("SELECT COUNT(*) as cnt FROM categories WHERE category_name = 'Salary Advance'").get();
+  if (advCatCount.cnt === 0) {
+    wrapper.prepare(
+      'INSERT INTO categories (category_name, description, color_code, is_staff_related) VALUES (?, ?, ?, ?)'
+    ).run('Salary Advance', 'Staff salary advance payments', '#FFA726', 1);
+  }
+
   saveToDisk();
   console.log('Database initialized successfully.');
   return wrapper;

@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { getTransactions, updateTransaction, getCategories, bulkCategorize, deleteTransaction, bulkDeleteTransactions } from '../services/api';
 import { useAppContext } from '../App';
 
 export default function TransactionsList() {
+  const { t } = useTranslation();
   const { selectedMonth, refreshKey, triggerRefresh } = useAppContext();
   const [searchParams] = useSearchParams();
 
@@ -158,8 +160,8 @@ export default function TransactionsList() {
 
   async function handleBulkDelete() {
     if (selected.size === 0) return;
-    if (!window.confirm(`Are you sure you want to delete ${selected.size} transactions? This action cannot be undone.`)) return;
-    
+    if (!window.confirm(`${t('common.confirm')} ${selected.size} transactions?`)) return;
+
     try {
       await bulkDeleteTransactions([...selected]);
       setSelected(new Set());
@@ -172,7 +174,7 @@ export default function TransactionsList() {
 
   async function handleDelete() {
     if (!editingTx) return;
-    if (!window.confirm('Are you sure you want to delete this transaction? This action cannot be undone.')) return;
+    if (!window.confirm(t('common.confirm'))) return;
 
     setSaving(true);
     try {
@@ -204,9 +206,9 @@ export default function TransactionsList() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-headline-md font-headline">Transactions</h2>
+        <h2 className="text-headline-md font-headline">{t('nav.payroll')}</h2>
         <p className="text-body-md text-on-surface-variant">
-          {pagination.total} total
+          {pagination.total} {t('common.total')}
         </p>
       </div>
 
@@ -215,7 +217,7 @@ export default function TransactionsList() {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
           <input
             type="text"
-            placeholder="Search merchant..."
+            placeholder="Search..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="input-field"
@@ -256,7 +258,7 @@ export default function TransactionsList() {
       {/* Bulk actions */}
       {selected.size > 0 && (
         <div className="card bg-primary-container/20 flex items-center gap-4 flex-wrap">
-          <p className="text-body-md font-semibold">{selected.size} selected</p>
+          <p className="text-body-md font-semibold">{selected.size} {t('common.status')}</p>
           <select
             value={bulkCategory}
             onChange={(e) => setBulkCategory(e.target.value)}
@@ -272,13 +274,13 @@ export default function TransactionsList() {
             disabled={!bulkCategory}
             className={`btn-primary text-sm ${!bulkCategory ? 'opacity-50 cursor-not-allowed' : ''}`}
           >
-            Apply
+            {t('common.save')}
           </button>
           <button onClick={() => setSelected(new Set())} className="btn-secondary text-sm">
-            Clear Selection
+            {t('common.cancel')}
           </button>
           <button onClick={handleBulkDelete} className="btn-secondary text-sm ml-auto !text-red-600 !border-red-600 hover:!bg-red-50">
-            Delete Selected
+            {t('common.delete')}
           </button>
         </div>
       )}
@@ -298,16 +300,16 @@ export default function TransactionsList() {
                   />
                 </th>
                 <th className="table-header cursor-pointer select-none" onClick={() => handleSort('transaction_date')}>
-                  Date <SortArrow col="transaction_date" />
+                  {t('common.date')} <SortArrow col="transaction_date" />
                 </th>
                 <th className="table-header cursor-pointer select-none" onClick={() => handleSort('merchant_name')}>
                   Merchant <SortArrow col="merchant_name" />
                 </th>
                 <th className="table-header">Type</th>
                 <th className="table-header">Category</th>
-                <th className="table-header">Status</th>
+                <th className="table-header">{t('common.status')}</th>
                 <th className="table-header text-right cursor-pointer select-none" onClick={() => handleSort('amount')}>
-                  Amount <SortArrow col="amount" />
+                  {t('common.amount')} <SortArrow col="amount" />
                 </th>
               </tr>
             </thead>
@@ -315,13 +317,13 @@ export default function TransactionsList() {
               {loading ? (
                 <tr>
                   <td colSpan={7} className="table-cell text-center py-12 text-on-surface-variant">
-                    Loading...
+                    {t('common.loading')}
                   </td>
                 </tr>
               ) : transactions.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="table-cell text-center py-12 text-on-surface-variant">
-                    No transactions found.
+                    {t('staffDirectory.noStaffFound')}
                   </td>
                 </tr>
               ) : (
@@ -384,7 +386,7 @@ export default function TransactionsList() {
               disabled={pagination.page <= 1}
               className={`btn-secondary text-sm ${pagination.page <= 1 ? 'opacity-40 cursor-not-allowed' : ''}`}
             >
-              Previous
+              {t('common.back')}
             </button>
             <button
               onClick={() => fetchTransactions(pagination.page + 1)}
@@ -405,7 +407,7 @@ export default function TransactionsList() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-4">
-              <p className="text-headline-sm font-headline">Transaction Details</p>
+              <p className="text-headline-sm font-headline">{t('payrollBreakdown.title')}</p>
               <button
                 onClick={() => setEditingTx(null)}
                 className="w-8 h-8 flex items-center justify-center border-2 border-on-surface
@@ -416,9 +418,9 @@ export default function TransactionsList() {
             </div>
 
             <div className="space-y-3 mb-6">
-              <DetailRow label="Date" value={editingTx.transaction_date} />
+              <DetailRow label={t('common.date')} value={editingTx.transaction_date} />
               <DetailRow label="Merchant" value={editingTx.merchant_name} />
-              <DetailRow label="Amount" value={formatRM(editingTx.amount)} />
+              <DetailRow label={t('common.amount')} value={formatRM(editingTx.amount)} />
               <DetailRow label="Type" value={editingTx.transaction_type} />
               {editingTx.reference_no && (
                 <DetailRow label="Reference" value={editingTx.reference_no} />
@@ -466,21 +468,21 @@ export default function TransactionsList() {
                 className={`btn-secondary !text-red-500 !border-red-500 hover:!bg-red-50 px-4 ${saving ? 'opacity-50' : ''}`}
                 title="Delete Transaction"
               >
-                Delete
+                {t('common.delete')}
               </button>
               <button
                 onClick={saveEdit}
                 disabled={saving}
                 className={`btn-primary flex-1 ${saving ? 'opacity-50' : ''}`}
               >
-                {saving ? 'Saving...' : 'Save'}
+                {saving ? `${t('common.loading')}` : t('common.save')}
               </button>
               <button
                 onClick={saveAndNext}
                 disabled={saving}
                 className={`btn-secondary flex-1 ${saving ? 'opacity-50' : ''}`}
               >
-                Save & Next
+                {t('common.save')} & Next
               </button>
             </div>
           </div>
