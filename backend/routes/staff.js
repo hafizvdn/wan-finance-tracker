@@ -7,7 +7,7 @@ const router = Router();
 router.get('/', (req, res, next) => {
   try {
     const db = getDb();
-    const { status, department, search } = req.query;
+    const { status, department, search, month } = req.query;
 
     let where = [];
     let params = [];
@@ -31,7 +31,17 @@ router.get('/', (req, res, next) => {
     }
 
     const whereClause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
-    const staff = db.prepare(`SELECT * FROM staff ${whereClause} ORDER BY employee_id ASC`).all(...params);
+    const currentMonth = month || new Date().toISOString().slice(0, 7);
+    const staff = db.prepare(`
+      SELECT s.*,
+        COALESCE((
+          SELECT SUM(amount) FROM salary_advances
+          WHERE staff_id = s.id
+          AND status = 'GIVEN'
+          AND strftime('%Y-%m', date_given) = ?
+        ), 0) as total_advances
+      FROM staff s ${whereClause} ORDER BY employee_id ASC
+    `).all(currentMonth, ...params);
 
     res.json({ success: true, data: staff, total: staff.length });
   } catch (err) {

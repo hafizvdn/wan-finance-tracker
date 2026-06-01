@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { getDb } from '../database.js';
+import { getDayWeight } from '../utils/workSchedule.js';
 
 const router = Router();
 
@@ -23,19 +24,25 @@ function calculatePayrollForStaff(db, staffId, monthYear) {
   ).get(staffId, `${monthYear}%`);
   const totalOvertime = otResult.total;
 
-  // Absences
-  const absenceResult = db.prepare(
-    "SELECT COUNT(*) as count FROM attendance_records WHERE staff_id = ? AND date LIKE ? AND status = 'ABSENT'"
-  ).get(staffId, `${monthYear}%`);
-  const absenceDays = absenceResult.count;
-  const absenceDeduction = Math.round(absenceDays * dailyRate * 100) / 100;
+  // Absences (weighted by day of week: Fri=0, Sat=0.5, Sun-Thu=1)
+  const absenceRecords = db.prepare(
+    "SELECT date FROM attendance_records WHERE staff_id = ? AND date LIKE ? AND status = 'ABSENT'"
+  ).all(staffId, `${monthYear}%`);
+  let absenceWeightedDays = 0;
+  absenceRecords.forEach(record => {
+    absenceWeightedDays += getDayWeight(record.date);
+  });
+  const absenceDeduction = Math.round(absenceWeightedDays * dailyRate * 100) / 100;
 
-  // Half days
-  const halfDayResult = db.prepare(
-    "SELECT COUNT(*) as count FROM attendance_records WHERE staff_id = ? AND date LIKE ? AND status = 'HALF_DAY'"
-  ).get(staffId, `${monthYear}%`);
-  const halfDayCount = halfDayResult.count;
-  const halfDayDeduction = Math.round(halfDayCount * (dailyRate / 2) * 100) / 100;
+  // Half days (weighted by day of week: Fri=0, Sat=0.5, Sun-Thu=1)
+  const halfDayRecords = db.prepare(
+    "SELECT date FROM attendance_records WHERE staff_id = ? AND date LIKE ? AND status = 'HALF_DAY'"
+  ).all(staffId, `${monthYear}%`);
+  let halfDayWeightedDays = 0;
+  halfDayRecords.forEach(record => {
+    halfDayWeightedDays += getDayWeight(record.date);
+  });
+  const halfDayDeduction = Math.round(halfDayWeightedDays * (dailyRate / 2) * 100) / 100;
 
   // Advances (GIVEN but not yet DEDUCTED for this month or earlier)
   const advResult = db.prepare(
@@ -52,9 +59,9 @@ function calculatePayrollForStaff(db, staffId, monthYear) {
     base_salary: staff.base_salary,
     total_overtime: totalOvertime,
     allowances: 0,
-    absence_days: absenceDays,
+    absence_days: absenceWeightedDays,
     absence_deduction: absenceDeduction,
-    half_day_count: halfDayCount,
+    half_day_count: halfDayWeightedDays,
     half_day_deduction: halfDayDeduction,
     advances_deduction: advancesDeduction,
     other_deductions: 0,

@@ -266,6 +266,8 @@ export const attendanceAPI = {
   create: (data) => api.post('/payroll/attendance', data),
   bulkCreate: (data) => api.post('/payroll/attendance/bulk', data),
   getAll: (params) => api.get('/payroll/attendance', { params }),
+  getByDate: (date) => api.get('/payroll/attendance', { params: { date } }),
+  getSummary: (params) => api.get('/payroll/attendance/summary', { params }),
   update: (id, data) => api.put(`/payroll/attendance/${id}`, data),
   delete: (id) => api.delete(`/payroll/attendance/${id}`),
 };

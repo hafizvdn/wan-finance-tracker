@@ -10,6 +10,7 @@ import StaffDirectory from './pages/StaffDirectory';
 import StaffProfile from './pages/StaffProfile';
 import AttendancePage from './pages/AttendancePage';
 import LanguageToggle from './components/LanguageToggle';
+import MonthPicker from './components/MonthPicker';
 import { getDashboard } from './services/api';
 
 export const AppContext = createContext();
@@ -156,18 +157,11 @@ function AppShell() {
 
             <div className="flex items-center gap-3">
               {availableMonths.length > 0 && (
-                <select
+                <MonthPicker
                   value={selectedMonth}
-                  onChange={(e) => setSelectedMonth(e.target.value)}
-                  className="select-field w-auto text-body-md"
-                >
-                  <option value="">All Time</option>
-                  {availableMonths.map((m) => (
-                    <option key={m} value={m}>
-                      {formatMonthLabel(m)}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSelectedMonth}
+                  availableMonths={availableMonths}
+                />
               )}
               <LanguageToggle />
             </div>

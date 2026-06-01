@@ -103,7 +103,7 @@ router.get('/', (req, res, next) => {
       params.push(status);
     }
     if (month) {
-      where.push("sa.date_requested LIKE ?");
+      where.push("sa.date_given LIKE ?");
       params.push(`${month}%`);
     }
 

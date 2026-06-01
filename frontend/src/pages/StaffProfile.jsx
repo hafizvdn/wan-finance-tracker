@@ -379,13 +379,14 @@ function OvertimeTab({ t, staffId, baseSalary }) {
 function AdvancesTab({ t, staffId, baseSalary, staffName }) {
   const [records, setRecords] = useState([]);
   const [summary, setSummary] = useState({});
+  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState({ amount: '', date_requested: new Date().toISOString().slice(0, 10), status: 'GIVEN', notes: '' });
 
   const fetchAdvances = useCallback(async () => {
-    const res = await getAdvances({ staff_id: staffId });
+    const res = await getAdvances({ staff_id: staffId, month });
     if (res.success) { setRecords(res.data); setSummary(res.summary); }
-  }, [staffId]);
+  }, [staffId, month]);
 
   useEffect(() => { fetchAdvances(); }, [fetchAdvances]);
 
@@ -402,11 +403,19 @@ function AdvancesTab({ t, staffId, baseSalary, staffName }) {
     GIVEN: 'bg-[#FFF3E0] text-[#e65100]', DEDUCTED: 'bg-[#C8E6C9] text-[#1b5e20]',
   };
 
+  const monthName = new Date(`${month}-01`).toLocaleDateString('en-US', { year: 'numeric', month: 'short' });
+
   return (
     <div className="card">
       <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
-        <p className="text-headline-sm font-headline">Salary Advances</p>
-        <button onClick={() => setShowAdd(!showAdd)} className="btn-primary !px-3 !py-1.5 text-body-md">+ Give Advance</button>
+        <div>
+          <p className="text-headline-sm font-headline">Salary Advances</p>
+          <p className="text-body-sm text-on-surface-variant mt-1">Showing advances for {monthName}</p>
+        </div>
+        <div className="flex items-center gap-3">
+          <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="input-field !w-auto" />
+          <button onClick={() => setShowAdd(!showAdd)} className="btn-primary !px-3 !py-1.5 text-body-md">+ Give Advance</button>
+        </div>
       </div>
 
       {showAdd && (

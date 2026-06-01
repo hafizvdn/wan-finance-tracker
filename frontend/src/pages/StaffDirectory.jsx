@@ -3,10 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { getStaffList, createStaff, deleteStaff } from '../services/api';
 import { formatCurrency } from '../utils/currency';
+import { useAppContext } from '../App';
 
 export default function StaffDirectory() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { selectedMonth } = useAppContext();
   const [staff, setStaff] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -21,11 +23,12 @@ export default function StaffDirectory() {
       if (filterStatus) params.status = filterStatus;
       if (filterDept) params.department = filterDept;
       if (search) params.search = search;
+      if (selectedMonth) params.month = selectedMonth;
       const res = await getStaffList(params);
       if (res.success) setStaff(res.data);
     } catch (err) { console.error(err); }
     finally { setLoading(false); }
-  }, [filterStatus, filterDept, search]);
+  }, [filterStatus, filterDept, search, selectedMonth]);
 
   useEffect(() => { fetchStaff(); }, [fetchStaff]);
 
@@ -80,43 +83,94 @@ export default function StaffDirectory() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter">
-          {staff.map((s) => (
-            <div key={s.id} className="card hover:shadow-brutal-lg hover:translate-x-[-2px] hover:translate-y-[-2px] transition-all duration-100 cursor-pointer"
-              onClick={() => navigate(`/staff/${s.id}`)}>
+          {staff.map((s) => {
+            const advanceLimit = s.base_salary * 0.5;
+            const advanceUsed = s.total_advances;
+            const advancePercent = advanceLimit > 0 ? (advanceUsed / advanceLimit) * 100 : 0;
 
-              <div className="flex items-start justify-between mb-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 bg-primary-container border-2 border-on-surface flex items-center justify-center flex-shrink-0">
-                    <span className="text-on-primary-container font-headline text-headline-sm">
-                      {s.name.charAt(0).toUpperCase()}
-                    </span>
+            let barColor = 'bg-primary-container'; // green for <30%
+            if (advancePercent >= 30 && advancePercent < 80) {
+              barColor = '#FFA726'; // orange
+            } else if (advancePercent >= 80) {
+              barColor = 'bg-error'; // red
+            }
+
+            return (
+              <div key={s.id} className="card hover:shadow-brutal-lg hover:translate-x-[-2px] hover:translate-y-[-2px] transition-all duration-100 cursor-pointer overflow-hidden"
+                onClick={() => navigate(`/staff/${s.id}`)}>
+
+                {/* Accent bar at top */}
+                <div className="w-full h-1.5 bg-primary-container -mt-card -mx-card mb-3" style={{ width: 'calc(100% + 48px)' }} />
+
+                <div className="flex items-start justify-between mb-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-12 h-12 bg-primary-container border-2 border-on-surface flex items-center justify-center flex-shrink-0">
+                      <span className="text-on-primary-container font-headline text-headline-sm">
+                        {s.name.charAt(0).toUpperCase()}
+                      </span>
+                    </div>
+                    <div>
+                      <p className="text-body-lg font-semibold text-on-surface leading-tight">{s.name}</p>
+                      <p className="text-label-bold text-on-surface-variant">{s.employee_id}</p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="text-body-lg font-semibold text-on-surface leading-tight">{s.name}</p>
-                    <p className="text-label-bold text-on-surface-variant">{s.employee_id}</p>
-                  </div>
+                  <span className={`badge text-[11px] ${s.status === 'ACTIVE' ? 'bg-[#C8E6C9] text-[#1b5e20]' : 'bg-[#ffdad6] text-[#93000a]'}`}>
+                    {t(`statuses.${s.status.toLowerCase()}`)}
+                  </span>
                 </div>
-                <span className={`badge text-[11px] ${s.status === 'ACTIVE' ? 'bg-[#C8E6C9] text-[#1b5e20]' : 'bg-[#ffdad6] text-[#93000a]'}`}>
-                  {t(`statuses.${s.status.toLowerCase()}`)}
-                </span>
-              </div>
 
-              <div className="space-y-1.5 text-body-md text-on-surface-variant mb-4">
-                {s.position && <p><span className="text-on-surface font-medium">{t('staffDirectory.position')}:</span> {s.position}</p>}
-                {s.department && <p><span className="text-on-surface font-medium">{t('staffDirectory.department')}:</span> {s.department}</p>}
-                <p><span className="text-on-surface font-medium">{t('staffDirectory.baseSalary')}:</span> <span className="font-semibold text-on-surface">{formatCurrency(s.base_salary)}</span></p>
-              </div>
+                {/* Salary row with dark background */}
+                <div className="bg-on-surface text-primary-container p-2.5 rounded mb-3 font-semibold text-body-md">
+                  {formatCurrency(s.base_salary)}
+                </div>
 
-              <div className="flex gap-2 flex-wrap" onClick={(e) => e.stopPropagation()}>
-                <button onClick={() => navigate(`/staff/${s.id}`)} className="btn-secondary text-[12px] !px-3 !py-1.5">{t('staffDirectory.viewProfile')}</button>
-                <button onClick={() => navigate(`/staff/${s.id}?tab=advances`)} className="btn-secondary text-[12px] !px-3 !py-1.5">{t('payrollDashboard.advances')}</button>
-                <button onClick={() => navigate(`/staff/${s.id}?tab=overtime`)} className="btn-secondary text-[12px] !px-3 !py-1.5">{t('payrollDashboard.overtime')}</button>
-                {s.status === 'ACTIVE' && (
-                  <button onClick={() => handleDelete(s.id, s.name)} className="btn-secondary text-[12px] !px-3 !py-1.5 !text-red-500 !border-red-500 ml-auto">{t('common.delete')}</button>
-                )}
+                {/* Advance progress bar */}
+                <div className="mb-4">
+                  <div className="w-full h-2 bg-surface-container-high border border-on-surface overflow-hidden rounded mb-1.5">
+                    <div
+                      className={`h-full transition-all duration-300 ${
+                        advancePercent >= 80 ? 'bg-error' :
+                        advancePercent >= 30 ? '' :
+                        'bg-primary-container'
+                      }`}
+                      style={{
+                        width: `${Math.min(advancePercent, 100)}%`,
+                        backgroundColor: advancePercent >= 30 && advancePercent < 80 ? '#FFA726' : undefined
+                      }}
+                    />
+                  </div>
+                  <p className="text-label-bold text-on-surface-variant text-[12px]">
+                    Advance Used · {formatCurrency(advanceUsed)} / {formatCurrency(advanceLimit)}
+                  </p>
+                </div>
+
+                {/* Info grid - 2 columns */}
+                <div className="grid grid-cols-2 gap-2 mb-4">
+                  {s.position && (
+                    <div className="bg-surface-container-low p-2 rounded">
+                      <p className="text-label-bold uppercase text-on-surface-variant text-[10px] mb-0.5">{t('staffDirectory.position')}</p>
+                      <p className="text-body-sm text-on-surface font-medium">{s.position}</p>
+                    </div>
+                  )}
+                  {s.department && (
+                    <div className="bg-surface-container-low p-2 rounded">
+                      <p className="text-label-bold uppercase text-on-surface-variant text-[10px] mb-0.5">{t('staffDirectory.department')}</p>
+                      <p className="text-body-sm text-on-surface font-medium">{s.department}</p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 mt-4" onClick={(e) => e.stopPropagation()}>
+                  <button onClick={() => navigate(`/staff/${s.id}`)} className="btn-secondary text-[12px] !px-3 !py-1.5">{t('staffDirectory.viewProfile')}</button>
+                  <button onClick={() => navigate(`/staff/${s.id}?tab=advances`)} className="btn-secondary text-[12px] !px-3 !py-1.5">{t('payrollDashboard.advances')}</button>
+                  <button onClick={() => navigate(`/staff/${s.id}?tab=overtime`)} className="btn-secondary text-[12px] !px-3 !py-1.5">{t('payrollDashboard.overtime')}</button>
+                  {s.status === 'ACTIVE' && (
+                    <button onClick={() => handleDelete(s.id, s.name)} className="btn-secondary text-[12px] !px-3 !py-1.5 !text-red-500 !border-red-500">{t('common.delete')}</button>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

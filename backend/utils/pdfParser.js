@@ -320,11 +320,21 @@ export async function parseStatementPDF(filePath) {
     if (m) result.openingBalance = parseFloat(m[1].replace(/,/g, ''));
   }
 
-  // Derive statement year
+  // Derive statement year and month
   let statementYear = new Date().getFullYear();
+  let statementMonth = new Date().getMonth() + 1;
   if (result.statementDate) {
     const ym = result.statementDate.match(/\d{4}/);
     if (ym) statementYear = parseInt(ym[0], 10);
+
+    // Extract month from statement date (e.g., "12 Jan 2026" -> 1 for January)
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    for (let m = 0; m < monthNames.length; m++) {
+      if (result.statementDate.includes(monthNames[m])) {
+        statementMonth = m + 1;
+        break;
+      }
+    }
   }
 
   // ── 2. BUILD CLEAN WORK-LINE LIST ──────────────────────────────────────────
@@ -449,10 +459,13 @@ export async function parseStatementPDF(filePath) {
       // A new date signals the start of a new day's block.
       // Any open desc-only continuation for the previous tx is closed by
       // the next amounts/keyword arrival, so just update the date.
+      const txMonth = parseInt(wl.month, 10);
+      const txYear = txMonth === statementMonth ? statementYear : statementYear - 1;
+
       currentDate = {
         day: parseInt(wl.day, 10),
-        month: parseInt(wl.month, 10),
-        year: statementYear,
+        month: txMonth,
+        year: txYear,
       };
       // If there's an open tx with no amounts yet (shouldn't happen on date change
       // for normal keywords), close it to avoid cross-day contamination.
