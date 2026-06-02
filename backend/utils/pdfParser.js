@@ -33,6 +33,7 @@ import fs from 'fs';
 // ── CONSTANTS ─────────────────────────────────────────────────────────────────
 
 const TX_KEYWORDS = [
+  // ─── DIGITAL FUND TRANSFERS & INSTANT PAY ───────────────────────────────────
   'DUITNOW TRSF',
   'DUITNOW QR RPP CR',  // Explicit DUITNOW QR RPP CREDIT variant
   'DUITNOW QR RPP DR',  // Explicit DUITNOW QR RPP DEBIT variant
@@ -40,21 +41,68 @@ const TX_KEYWORDS = [
   'DUITNOW QR CR',      // Explicit DUITNOW QR CREDIT variant (non-RPP)
   'DUITNOW QR DR',      // Explicit DUITNOW QR DEBIT variant (non-RPP)
   'DUITNOW QR',         // Generic DUITNOW QR (catch remaining QR transactions)
+  'RENTAS TRSF',        // Real-time large amount transfer (specific)
+  'RENTAS',             // Real-time gross settlement transfer
+  'IBG TRSF',           // Interbank GIRO transfer (specific)
+  'IBG',                // Interbank GIRO
   'GIRO PYMT-ATM/EFT',  // GIRO PYMT-ATM/EFT (must come before generic GIRO PYMT)
   'GIRO PYMT',
-  'CASH WDL',
-  'DEP-ECP',
-  'DEP-LOC',
   'TSFR FUND',
-  'DR MYDEBIT',       // DR MYDEBIT (must come before DR-ECP)
-  'DR-ECP',
-  'PB DEBIT CARD',    // Visa/debit card transactions
+  'EFT',                // Electronic Funds Transfer
+  'PB VISA DIRECT',     // Visa Direct network transfer
+
+  // ─── ATM & CASH TRANSACTIONS ─────────────────────────────────────────────────
+  'MEPS WDL',           // Rival bank ATM withdrawal via MEPS network
+  'ATM WDL',            // ATM cash withdrawal
+  'ATM DEP CR',         // Cash deposit machine credit (specific)
+  'ATM DEP',            // Cash deposit machine deposit
+  'CRM DEP',            // Cash recycling machine deposit
+  'CASH WDL',
+
+  // ─── CHEQUE & DEPOSIT TRANSACTIONS ──────────────────────────────────────────
+  'CHQ DEP',            // Cheque deposit/clearing
+  'CHQ RET',            // Returned cheque
   'CHQ PROCESS FEE',
-  'CHEQ STAMP',       // Check CHEQ STAMP first (longer pattern)
-  'CHEQ',             // Then catch plain CHEQ (CHEQ 327589 etc.)
-  'SST DR',           // Service tax/fee
-  'ADV',
-  'GST DR',
+  'CHEQ STAMP',         // Check CHEQ STAMP first (longer pattern)
+  'CHEQ',               // Then catch plain CHEQ (CHEQ 327589 etc.)
+
+  // ─── CARD & E-WALLET TRANSACTIONS ──────────────────────────────────────────
+  'PB DEBIT CARD',      // Visa/debit card transactions
+  'DR MYDEBIT',         // DR MYDEBIT (must come before DR-ECP)
+  'MYDEBIT',            // Local retail chip-and-pin/contactless
+  'E-COMMERCE',         // Extended notation for online card transactions
+  'E-COMM',             // Electronic Commerce (online payment)
+  'POS',                // Point of Sale counter payment
+  'TNG EWALLET',        // Touch 'n Go e-wallet top-up/payment
+  'RELOAD',             // Pre-paid mobile top-up or card-wallet reloads
+
+  // ─── ELECTRONIC & ONLINE BANKING ───────────────────────────────────────────
+  'FPX-DEBIT',          // FPX automated merchant debiting (specific)
+  'FPX',                // Financial Process Exchange online banking
+  'DEP-ECP',            // ECP deposit
+  'DEP-LOC',            // Local deposit
+  'DR-ECP',
+
+  // ─── STANDING INSTRUCTIONS & DIRECT DEBITS ────────────────────────────────
+  'DIRECT DEBIT',       // Merchant-initiated pre-authorized billing
+  'SI',                 // Standing Instruction (recurring fixed-amount schedules)
+
+  // ─── FEES, INTEREST & ADJUSTMENTS ──────────────────────────────────────────
+  'SERVICE CHG',        // Ledger/falling-below-minimum balance fee
+  'SVC CHG',            // Service charge (alternate notation)
+  'SST DR',             // Service tax/fee
+  'GST DR',             // GST debit/fee
+  'MISC DR',            // Miscellaneous debit (MISC DR OTHERS STATEMENT, etc.)
+  'INT CR',             // Interest credited (specific)
+  'INT DR',             // Interest debited/charged (specific)
+  'INT',                // Interest (generic)
+  'REVERSAL',           // Transaction error reversal
+  'CONTR',              // Contra reversal entry (bank error correction)
+  'STAMP DUTY',         // Statutory revenue charge for loan documents
+  'WHT',                // Withholding Tax processing deduction
+
+  // ─── OTHER TRANSACTION TYPES ──────────────────────────────────────────────
+  'ADV',                // Advances/salary advances
 ];
 
 // Lines to strip entirely before parsing
@@ -153,7 +201,7 @@ const P1_DATE_RE =
 
 // Page-1 NO date: "2,706.00105,464.26DUITNOW TRSF DR 572854"
 // Keyword prefixes that appear in this compact format
-const P1_NODATE_KW = 'DUITNOW|GIRO PYMT|CASH WDL|TSFR FUND|CHQ |CHEQ |DEP-';
+const P1_NODATE_KW = 'DUITNOW|RENTAS|IBG|GIRO PYMT|MEPS WDL|ATM|CASH WDL|TSFR FUND|CHQ |CHEQ |DEP-|FPX|TNG|POS|RELOAD';
 const P1_NODATE_RE = new RegExp(
   `^(\\d{1,3}(?:,\\d{3})*\\.\\d{2})(\\d{1,3}(?:,\\d{3})*\\.\\d{2})(${P1_NODATE_KW})`
 );
@@ -183,10 +231,11 @@ function startsWithKeyword(line) {
 /**
  * Determine transaction type from keyword text.
  * DEP-ECP and DEP-LOC are always CREDIT (Deposits into account).
- * TSFR FUND CR is credit; TSFR FUND DR is debit.
+ * Keywords with explicit CR/DR suffix follow that designation.
+ * Otherwise defaults to DEBIT for safety.
  */
 function determineTxType(keyword) {
-  // Check specific prefixes first (highest priority)
+  // Check specific prefixes first (highest priority) – DUITNOW QR variants
   if (/^DUITNOW QR RPP CR/i.test(keyword)) {
     console.log(`[DEBUG] DUITNOW QR RPP CR detected: "${keyword.substring(0, 50)}" → CREDIT`);
     return 'CREDIT';
@@ -203,13 +252,25 @@ function determineTxType(keyword) {
     console.log(`[DEBUG] DUITNOW QR DR detected: "${keyword.substring(0, 50)}" → DEBIT`);
     return 'DEBIT';
   }
-  // Then check deposit types (always credit)
-  if (/DEP-ECP|DEP-LOC/i.test(keyword)) return 'CREDIT';
-  // Then check generic patterns
-  if (/TSFR FUND CR/i.test(keyword)) return 'CREDIT';
+  // Deposit types are always credit (funds going IN to account)
+  if (/DEP-ECP|DEP-LOC|ATM DEP|CHQ DEP/i.test(keyword)) return 'CREDIT';
+  // Check for explicit CR/DR suffixes on transfer/interest/debit keywords
+  if (/(?:TSFR FUND|INT|CONTR|FPX)\s+CR/i.test(keyword)) {
+    console.log(`[DEBUG] Transfer/Interest CR detected: "${keyword.substring(0, 50)}" → CREDIT`);
+    return 'CREDIT';
+  }
+  if (/(?:TSFR FUND|INT|CONTR|FPX)\s+DR/i.test(keyword)) {
+    console.log(`[DEBUG] Transfer/Interest DR detected: "${keyword.substring(0, 50)}" → DEBIT`);
+    return 'DEBIT';
+  }
+  // Fall back to checking for generic CR/DR suffix (must be surrounded by word boundaries)
   if (/\bCR\b/i.test(keyword)) {
     console.log(`[DEBUG] Generic CR detected: "${keyword.substring(0, 50)}" → CREDIT`);
     return 'CREDIT';
+  }
+  if (/\bDR\b/i.test(keyword)) {
+    console.log(`[DEBUG] Generic DR detected: "${keyword.substring(0, 50)}" → DEBIT`);
+    return 'DEBIT';
   }
   console.log(`[DEBUG] No match, defaulting to DEBIT: "${keyword.substring(0, 50)}"`);
   return 'DEBIT';
@@ -255,7 +316,7 @@ function extractMerchant(keyword, descLines) {
 /** Extract a reference number from the keyword line */
 function extractRef(keyword) {
   // Look for a standalone 6+ alphanumeric code after the main keyword
-  const m = keyword.match(/(?:DUITNOW TRSF(?: CR| DR)?|GIRO PYMT[^\s]*|DEP-(?:ECP|LOC)|TSFR FUND[^\s]*|DR-ECP|CHQ[^\s]*|CHEQ[^\s]*)\s+([A-Z0-9]{5,})/i);
+  const m = keyword.match(/(?:DUITNOW TRSF(?: CR| DR)?|RENTAS(?:\s+TRSF)?|IBG(?:\s+TRSF)?|GIRO PYMT[^\s]*|DEP-(?:ECP|LOC)|TSFR FUND[^\s]*|DR-ECP|FPX|CHQ[^\s]*|CHEQ[^\s]*)\s+([A-Z0-9]{5,})/i);
   if (m) return m[1];
   const fallback = keyword.match(/\b([A-Z0-9]{6,})\b/);
   return fallback ? fallback[1] : '';
@@ -471,7 +532,19 @@ export async function parseStatementPDF(filePath) {
 
     // Known transaction keyword
     if (startsWithKeyword(line)) {
-      workLines.push({ type: 'keyword', raw: line });
+      // Detect "KEYWORD ... AMOUNT BALANCE" on same line (space-separated amounts at end)
+      // e.g. "GIRO PYMT-ATM/EFT 704627 1,000.00 13,176.16"
+      const kwAmtMatch = line.match(/^(.+?)\s+(\d{1,3}(?:,\d{3})*\.\d{2})\s+(\d{1,3}(?:,\d{3})*\.\d{2})$/);
+      if (kwAmtMatch && startsWithKeyword(kwAmtMatch[1].trim())) {
+        workLines.push({
+          type: 'amounts',
+          amount: parseFloat(kwAmtMatch[2].replace(/,/g, '')),
+          balance: parseFloat(kwAmtMatch[3].replace(/,/g, '')),
+        });
+        workLines.push({ type: 'keyword', raw: kwAmtMatch[1].trim() });
+      } else {
+        workLines.push({ type: 'keyword', raw: line });
+      }
       continue;
     }
 
