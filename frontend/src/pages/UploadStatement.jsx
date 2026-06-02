@@ -117,22 +117,22 @@ export default function UploadStatement() {
           <p className="text-headline-md font-headline mb-4">{t('common.success')}</p>
 
           <div className="space-y-3 text-body-lg">
-            <Row label="File" value={result.file_name} />
+            <Row label={t('uploadStatement.file')} value={result.file_name} />
             <Row label={t('common.month')} value={result.month_year} />
-            <Row label="Total Imported" value={String(result.imported)} />
-            <Row label="Auto-categorized" value={String(result.auto_categorized)} />
-            <Row label="Needs Review" value={String(result.uncategorized)} />
+            <Row label={t('uploadStatement.totalImported')} value={String(result.imported)} />
+            <Row label={t('uploadStatement.autoCategorized')} value={String(result.auto_categorized)} />
+            <Row label={t('uploadStatement.needsReview')} value={String(result.uncategorized)} />
             {result.opening_balance != null && (
-              <Row label="Opening Balance" value={formatRM(result.opening_balance)} />
+              <Row label={t('uploadStatement.openingBalance')} value={formatRM(result.opening_balance)} />
             )}
             {result.closing_balance != null && (
-              <Row label="Closing Balance" value={formatRM(result.closing_balance)} />
+              <Row label={t('uploadStatement.closingBalance')} value={formatRM(result.closing_balance)} />
             )}
           </div>
 
           <div className="flex gap-3 mt-6">
             <button onClick={() => navigate('/transactions')} className="btn-primary">
-              {t('nav.payroll')}
+              {t('transactionsList.title')}
             </button>
             <button onClick={reset} className="btn-secondary">
               {t('common.cancel')}
@@ -152,14 +152,13 @@ export default function UploadStatement() {
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
           <div className="bg-surface-container rounded-lg border-2 border-warning p-6 max-w-md">
             <p className="text-headline-sm font-headline text-on-surface mb-4">
-              ⚠️ Duplicate Statement?
+              {t('uploadStatement.duplicateWarning')}
             </p>
             <p className="text-body-md text-on-surface mb-6">
-              A statement for <strong>{duplicateWarning.existing_month || 'this month'}</strong> from{' '}
-              <strong>{duplicateWarning.bank}</strong> already exists.
+              {t('uploadStatement.existingMonth')} <strong>{duplicateWarning.existing_month || 'this month'}</strong> {t('uploadStatement.statement')} {t('uploadStatement.alreadyExists')}.
             </p>
             <p className="text-body-sm text-on-surface-variant mb-6">
-              Uploading again may create duplicate transactions. Are you sure?
+              {t('uploadStatement.uploadAgainWarning')}
             </p>
             <div className="flex gap-3">
               <button
@@ -167,10 +166,10 @@ export default function UploadStatement() {
                 disabled={uploading}
                 className="btn-primary flex-1"
               >
-                {uploading ? 'Processing...' : 'Force Upload'}
+                {uploading ? t('uploadStatement.processing') : t('uploadStatement.forceUpload')}
               </button>
               <button onClick={reset} className="btn-secondary flex-1">
-                Cancel
+                {t('common.cancel')}
               </button>
             </div>
           </div>
@@ -182,7 +181,7 @@ export default function UploadStatement() {
   return (
     <div className="max-w-2xl mx-auto space-y-6">
       <div>
-        <h2 className="text-headline-md font-headline">{t('nav.finance')}</h2>
+        <h2 className="text-headline-md font-headline">{t('uploadStatement.title')}</h2>
         <p className="text-body-lg text-on-surface-variant mt-1">
           {t('common.import')} to import transactions.
         </p>
@@ -191,15 +190,15 @@ export default function UploadStatement() {
       {/* 🛡️ Recently Uploaded Statements */}
       {recentStatements.length > 0 && (
         <div className="card">
-          <p className="text-headline-sm font-headline mb-4">Recently Uploaded</p>
+          <p className="text-headline-sm font-headline mb-4">{t('uploadStatement.recentlyUploaded')}</p>
           <div className="overflow-x-auto border-2 border-on-surface">
             <table className="w-full text-left">
               <thead>
                 <tr className="bg-surface-container">
-                  <th className="px-4 py-2 text-body-sm font-semibold">Month</th>
-                  <th className="px-4 py-2 text-body-sm font-semibold">Bank</th>
-                  <th className="px-4 py-2 text-body-sm font-semibold">Transactions</th>
-                  <th className="px-4 py-2 text-body-sm font-semibold">Date</th>
+                  <th className="px-4 py-2 text-body-sm font-semibold">{t('common.month')}</th>
+                  <th className="px-4 py-2 text-body-sm font-semibold">{t('uploadStatement.bank')}</th>
+                  <th className="px-4 py-2 text-body-sm font-semibold">{t('uploadStatement.transactions')}</th>
+                  <th className="px-4 py-2 text-body-sm font-semibold">{t('common.date')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -222,15 +221,15 @@ export default function UploadStatement() {
       {/* Bank Selector */}
       <div className="card">
         <label className="block text-body-lg font-semibold text-on-surface mb-2">
-          Which bank is this statement from?
+          {t('uploadStatement.whichBank')}
         </label>
         <select
           value={bankType}
           onChange={(e) => setBankType(e.target.value)}
           className="w-full px-4 py-2 border-2 border-outline rounded bg-surface text-on-surface text-body-md focus:border-primary focus:outline-none"
         >
-          <option value="PUBLIC_BANK">Public Bank</option>
-          <option value="BANK_MUAMALAT">Bank Muamalat</option>
+          <option value="PUBLIC_BANK">{t('uploadStatement.publicBank')}</option>
+          <option value="BANK_MUAMALAT">{t('uploadStatement.bankMuamalat')}</option>
         </select>
       </div>
 
@@ -284,12 +283,12 @@ export default function UploadStatement() {
           ) : (
             <div className="text-center">
               <p className="text-body-lg font-semibold text-on-surface">
-                Drop PDF here or click to browse
+                {t('uploadStatement.dropPDFHere')}
               </p>
               <p className="text-body-md text-on-surface-variant mt-1">
                 {bankType === 'BANK_MUAMALAT'
-                  ? 'Bank Muamalat statements (PDF format)'
-                  : 'Public Bank statements (PDF format)'}
+                  ? t('uploadStatement.bankMuamalatFormat')
+                  : t('uploadStatement.publicBankFormat')}
               </p>
             </div>
           )}
@@ -308,11 +307,11 @@ export default function UploadStatement() {
           disabled={!file || uploading}
           className={`btn-primary ${(!file || uploading) ? 'opacity-50 cursor-not-allowed' : ''}`}
         >
-          {uploading ? 'Processing...' : 'Import & Process'}
+          {uploading ? t('uploadStatement.processing') : t('uploadStatement.importProcess')}
         </button>
         {file && (
           <button onClick={reset} className="btn-secondary">
-            Clear
+            {t('uploadStatement.clear')}
           </button>
         )}
       </div>
@@ -320,7 +319,7 @@ export default function UploadStatement() {
       {uploading && (
         <div className="card">
           <p className="text-body-lg text-on-surface-variant">
-            Parsing PDF and extracting transactions. This may take a moment for large statements...
+            {t('uploadStatement.parsingPDF')}
           </p>
           <div className="mt-3 w-full h-2 bg-surface-container-high overflow-hidden">
             <div className="h-full bg-primary animate-pulse w-2/3" />

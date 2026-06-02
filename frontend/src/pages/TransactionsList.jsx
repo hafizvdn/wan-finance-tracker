@@ -217,7 +217,7 @@ export default function TransactionsList() {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
           <input
             type="text"
-            placeholder="Search..."
+            placeholder={t('transactionsList.searchPlaceholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="input-field"
@@ -227,7 +227,7 @@ export default function TransactionsList() {
             onChange={(e) => setFilterCategory(e.target.value)}
             className="select-field"
           >
-            <option value="">All Categories</option>
+            <option value="">{t('transactionsList.allCategories')}</option>
             <option value="uncategorized">Uncategorized</option>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>{c.category_name}</option>
@@ -238,7 +238,7 @@ export default function TransactionsList() {
             onChange={(e) => setFilterStatus(e.target.value)}
             className="select-field"
           >
-            <option value="">All Status</option>
+            <option value="">{t('transactionsList.allStatus')}</option>
             <option value="UNCATEGORIZED">Uncategorized</option>
             <option value="CATEGORIZED">Categorized</option>
             <option value="FLAGGED">Flagged</option>
@@ -248,9 +248,9 @@ export default function TransactionsList() {
             onChange={(e) => setFilterType(e.target.value)}
             className="select-field"
           >
-            <option value="">All Types</option>
-            <option value="DEBIT">Debit</option>
-            <option value="CREDIT">Credit</option>
+            <option value="">{t('transactionsList.allTypes')}</option>
+            <option value="DEBIT">{t('transactionsList.debit')}</option>
+            <option value="CREDIT">{t('transactionsList.credit')}</option>
           </select>
         </div>
       </div>
@@ -258,13 +258,13 @@ export default function TransactionsList() {
       {/* Bulk actions */}
       {selected.size > 0 && (
         <div className="card bg-primary-container/20 flex items-center gap-4 flex-wrap">
-          <p className="text-body-md font-semibold">{selected.size} {t('common.status')}</p>
+          <p className="text-body-md font-semibold">{selected.size} {t('transactionsList.selected')}</p>
           <select
             value={bulkCategory}
             onChange={(e) => setBulkCategory(e.target.value)}
             className="select-field w-auto"
           >
-            <option value="">Assign category...</option>
+            <option value="">{t('transactionsList.assignCategory')}</option>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>{c.category_name}</option>
             ))}
@@ -303,10 +303,10 @@ export default function TransactionsList() {
                   {t('common.date')} <SortArrow col="transaction_date" />
                 </th>
                 <th className="table-header cursor-pointer select-none" onClick={() => handleSort('merchant_name')}>
-                  Merchant <SortArrow col="merchant_name" />
+                  {t('transactionsList.merchant')} <SortArrow col="merchant_name" />
                 </th>
-                <th className="table-header">Type</th>
-                <th className="table-header">Category</th>
+                <th className="table-header">{t('transactionsList.type')}</th>
+                <th className="table-header">{t('dashboard.category')}</th>
                 <th className="table-header">{t('common.status')}</th>
                 <th className="table-header text-right cursor-pointer select-none" onClick={() => handleSort('amount')}>
                   {t('common.amount')} <SortArrow col="amount" />
@@ -393,7 +393,7 @@ export default function TransactionsList() {
               disabled={pagination.page >= pagination.total_pages}
               className={`btn-secondary text-sm ${pagination.page >= pagination.total_pages ? 'opacity-40 cursor-not-allowed' : ''}`}
             >
-              Next
+              {t('transactionsList.next')}
             </button>
           </div>
         </div>

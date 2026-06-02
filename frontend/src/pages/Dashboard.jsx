@@ -70,24 +70,24 @@ export default function Dashboard() {
       {/* Summary cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-gutter">
         <SummaryCard
-          label="Income"
+          label={t('dashboard.income')}
           value={formatRM(summary.total_income)}
           accent="bg-[#C8E6C9]"
         />
         <SummaryCard
-          label="Expenses"
+          label={t('dashboard.expenses')}
           value={formatRM(summary.total_expenses)}
           accent="bg-[#FF6B6B]"
         />
         <SummaryCard
-          label="Net"
+          label={t('dashboard.net')}
           value={formatRM(summary.net_profit)}
           accent={summary.net_profit >= 0 ? 'bg-primary-container' : 'bg-error-container'}
         />
         <SummaryCard
-          label="Payroll"
+          label={t('nav.payroll')}
           value={formatRM(summary.staff_salary_total)}
-          sub={`${summary.staff_count} staff`}
+          sub={`${summary.staff_count} ${t('dashboard.staff')}`}
           accent="bg-[#AA96DA]"
         />
       </div>
@@ -95,9 +95,9 @@ export default function Dashboard() {
       {/* Progress bar */}
       <div className="card">
         <div className="flex items-center justify-between mb-3">
-          <p className="text-headline-sm font-headline">Categorization Progress</p>
+          <p className="text-headline-sm font-headline">{t('dashboard.categorizationProgress')}</p>
           <p className="text-body-md text-on-surface-variant">
-            {summary.categorized} / {summary.total_transactions} transactions
+            {summary.categorized} / {summary.total_transactions} {t('transactionsList.title').toLowerCase()}
           </p>
         </div>
         <div className="w-full h-4 bg-surface-container-high border border-on-surface overflow-hidden">
@@ -107,14 +107,14 @@ export default function Dashboard() {
           />
         </div>
         <div className="flex items-center justify-between mt-2 text-label-bold text-on-surface-variant">
-          <span>{progressPct}% complete</span>
+          <span>{progressPct}% {t('dashboard.complete')}</span>
           <span>
             {summary.uncategorized > 0 && (
               <button
                 onClick={() => navigate('/transactions?status=UNCATEGORIZED')}
                 className="text-primary underline decoration-2 underline-offset-2 hover:text-on-primary-container"
               >
-                {summary.uncategorized} uncategorized
+                {summary.uncategorized} {t('dashboard.uncategorized')}
               </button>
             )}
           </span>
@@ -124,7 +124,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-gutter">
         {/* Pie chart */}
         <div className="card">
-          <p className="text-headline-sm font-headline mb-4">Spending by Category</p>
+          <p className="text-headline-sm font-headline mb-4">{t('dashboard.spendingByCategory')}</p>
           {pieData.length > 0 ? (
             <div className="h-[300px]">
               <ResponsiveContainer width="100%" height="100%">
@@ -157,7 +157,7 @@ export default function Dashboard() {
               </ResponsiveContainer>
             </div>
           ) : (
-            <p className="text-on-surface-variant text-body-md py-12 text-center">No categorized expenses yet.</p>
+            <p className="text-on-surface-variant text-body-md py-12 text-center">{t('dashboard.noCategorizedExpenses')}</p>
           )}
 
           {/* Legend */}
@@ -176,7 +176,7 @@ export default function Dashboard() {
 
         {/* Category breakdown bar chart */}
         <div className="card">
-          <p className="text-headline-sm font-headline mb-4">Expense Breakdown</p>
+          <p className="text-headline-sm font-headline mb-4">{t('dashboard.expenseBreakdown')}</p>
           {pieData.length > 0 ? (
             <div className="h-[380px]">
               <ResponsiveContainer width="100%" height="100%">
@@ -208,7 +208,7 @@ export default function Dashboard() {
               </ResponsiveContainer>
             </div>
           ) : (
-            <p className="text-on-surface-variant text-body-md py-12 text-center">No data available.</p>
+            <p className="text-on-surface-variant text-body-md py-12 text-center">{t('dashboard.noData')}</p>
           )}
         </div>
       </div>
@@ -216,23 +216,23 @@ export default function Dashboard() {
       {/* Recent transactions */}
       <div className="card">
         <div className="flex items-center justify-between mb-4">
-          <p className="text-headline-sm font-headline">Recent Transactions</p>
+          <p className="text-headline-sm font-headline">{t('dashboard.recentTransactions')}</p>
           <button
             onClick={() => navigate('/transactions')}
             className="text-body-md text-primary font-semibold hover:underline"
           >
-            View all
+            {t('dashboard.viewAll')}
           </button>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left">
             <thead>
               <tr>
-                <th className="table-header">Date</th>
-                <th className="table-header">Merchant</th>
-                <th className="table-header">Type</th>
-                <th className="table-header">Category</th>
-                <th className="table-header text-right">Amount</th>
+                <th className="table-header">{t('common.date')}</th>
+                <th className="table-header">{t('dashboard.merchant')}</th>
+                <th className="table-header">{t('dashboard.type')}</th>
+                <th className="table-header">{t('dashboard.category')}</th>
+                <th className="table-header text-right">{t('common.amount')}</th>
               </tr>
             </thead>
             <tbody>
@@ -262,7 +262,7 @@ export default function Dashboard() {
               {recent_transactions.length === 0 && (
                 <tr>
                   <td colSpan={5} className="table-cell text-center text-on-surface-variant py-8">
-                    No transactions found.
+                    {t('dashboard.noTransactionsFound')}
                   </td>
                 </tr>
               )}

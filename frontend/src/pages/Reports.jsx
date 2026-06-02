@@ -69,40 +69,40 @@ export default function Reports() {
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <div>
-        <h2 className="text-headline-md font-headline">Financial Report</h2>
+        <h2 className="text-headline-md font-headline">{t('reports.title')}</h2>
         <p className="text-body-lg text-on-surface-variant mt-1">
-          Period: {period}
+          {t('reports.period')}: {period}
         </p>
       </div>
 
       {/* Summary */}
       <div className="card">
-        <p className="text-headline-sm font-headline mb-4">Financial Summary</p>
+        <p className="text-headline-sm font-headline mb-4">{t('reports.financialSummary')}</p>
         <div className="space-y-3">
-          <SummaryRow label="Total Income (Credits)" value={formatRM(summary.total_income)} />
-          <SummaryRow label="Total Expenses (Debits)" value={formatRM(summary.total_expenses)} />
+          <SummaryRow label={t('reports.totalIncome')} value={formatRM(summary.total_income)} />
+          <SummaryRow label={t('reports.totalExpenses')} value={formatRM(summary.total_expenses)} />
           <div className="border-t-2 border-on-surface pt-3">
             <SummaryRow
-              label="Net Position"
+              label={t('reports.netPosition')}
               value={formatRM(summary.net_profit)}
               bold
             />
           </div>
-          <SummaryRow label="Total Transactions" value={String(summary.total_transactions)} />
-          <SummaryRow label="Categorized" value={`${summary.categorized} / ${summary.total_transactions}`} />
+          <SummaryRow label={t('reports.totalTransactions')} value={String(summary.total_transactions)} />
+          <SummaryRow label={t('reports.categorized')} value={`${summary.categorized} / ${summary.total_transactions}`} />
         </div>
       </div>
 
       {/* Expense breakdown */}
       <div className="card">
-        <p className="text-headline-sm font-headline mb-4">Expense Breakdown by Category</p>
+        <p className="text-headline-sm font-headline mb-4">{t('reports.expenseBreakdown')}</p>
         <div className="overflow-x-auto">
           <table className="w-full text-left">
             <thead>
               <tr>
-                <th className="table-header">Category</th>
-                <th className="table-header text-center">Count</th>
-                <th className="table-header text-right">Amount (RM)</th>
+                <th className="table-header">{t('reports.category')}</th>
+                <th className="table-header text-center">{t('reports.count')}</th>
+                <th className="table-header text-right">{t('common.amount')} (RM)</th>
               </tr>
             </thead>
             <tbody>
@@ -124,7 +124,7 @@ export default function Reports() {
               {expenseCategories.length === 0 && (
                 <tr>
                   <td colSpan={3} className="table-cell text-center text-on-surface-variant py-6">
-                    No categorized expenses.
+                    {t('reports.noCategorizedExpenses')}
                   </td>
                 </tr>
               )}
@@ -136,13 +136,13 @@ export default function Reports() {
       {/* Staff payroll */}
       {staffCategories.length > 0 && (
         <div className="card">
-          <p className="text-headline-sm font-headline mb-4">Staff Payroll Summary</p>
+          <p className="text-headline-sm font-headline mb-4">{t('reports.staffPayroll')}</p>
           <div className="space-y-3">
-            <SummaryRow label="Total Staff Payments" value={formatRM(summary.staff_salary_total)} />
-            <SummaryRow label="Staff Count" value={String(summary.staff_count)} />
+            <SummaryRow label={t('reports.staffPayments')} value={formatRM(summary.staff_salary_total)} />
+            <SummaryRow label={t('reports.staffCount')} value={String(summary.staff_count)} />
             {summary.staff_count > 0 && (
               <SummaryRow
-                label="Average per Staff"
+                label={t('reports.averagePerStaff')}
                 value={formatRM(summary.staff_salary_total / summary.staff_count)}
               />
             )}
@@ -153,7 +153,7 @@ export default function Reports() {
       {/* Income */}
       {incomeCategories.length > 0 && (
         <div className="card">
-          <p className="text-headline-sm font-headline mb-4">Income Summary</p>
+          <p className="text-headline-sm font-headline mb-4">{t('reports.incomeSummary')}</p>
           {incomeCategories.map((cat) => (
             <SummaryRow key={cat.id} label={`${cat.category_name} (${cat.count} transactions)`} value={formatRM(cat.total_amount)} />
           ))}
@@ -163,12 +163,12 @@ export default function Reports() {
       {/* Reconciliation note */}
       <div className="card bg-surface-container-low">
         <p className="text-label-bold uppercase tracking-wider text-on-surface-variant mb-2">
-          Reconciliation Check
+          {t('reports.reconciliationCheck')}
         </p>
         <p className="text-body-md text-on-surface">
           {summary.uncategorized === 0
-            ? 'All transactions have been categorized. Report is ready for LHDN submission.'
-            : `${summary.uncategorized} transaction(s) still uncategorized. Please complete categorization before generating the final report.`
+            ? t('reports.allCategorized')
+            : `${summary.uncategorized} ${t('reports.stillUncategorized')}`
           }
         </p>
       </div>
@@ -180,14 +180,14 @@ export default function Reports() {
           disabled={generating !== ''}
           className={`btn-primary ${generating ? 'opacity-50 cursor-not-allowed' : ''}`}
         >
-          {generating === 'pdf' ? 'Generating PDF...' : 'Download PDF Report'}
+          {generating === 'pdf' ? t('reports.generatingPDF') : t('reports.downloadPDF')}
         </button>
         <button
           onClick={handleGenerateExcel}
           disabled={generating !== ''}
           className={`btn-secondary ${generating ? 'opacity-50 cursor-not-allowed' : ''}`}
         >
-          {generating === 'excel' ? 'Generating Excel...' : 'Download Excel Report'}
+          {generating === 'excel' ? t('reports.generatingExcel') : t('reports.downloadExcel')}
         </button>
       </div>
     </div>
