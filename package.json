@@ -2,12 +2,13 @@
   "name": "wan-advertising",
   "version": "1.0.0",
   "description": "WAN Advertising Finance Tracker - Desktop App",
+  "author": "WAN Advertising",
   "main": "electron/main.js",
   "scripts": {
     "dev": "concurrently \"cd backend && npm run dev\" \"cd frontend && npm run dev\"",
     "build": "cd frontend && npm run build",
     "electron:dev": "concurrently \"cd backend && npm run dev\" \"wait-on http://localhost:3000 && electron .\"",
-    "package": "npm run build && electron-builder --win"
+    "package": "npm run build && npx electron-builder --win"
   },
   "devDependencies": {
     "electron": "^27.0.0",

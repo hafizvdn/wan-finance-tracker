@@ -17,6 +17,7 @@ pnpm-lock.yaml
 /backend/dist/
 /frontend/dist/
 /frontend/build/
+/dist-electron/
 .vite/
 
 # IDE
