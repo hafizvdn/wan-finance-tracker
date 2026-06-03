@@ -165,11 +165,22 @@ export async function initializeDatabase() {
       closing_balance REAL,
       total_withdrawals REAL,
       total_deposits REAL,
+      credit_count INTEGER DEFAULT 0,
+      debit_count INTEGER DEFAULT 0,
       status TEXT DEFAULT 'PROCESSED',
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )
   `);
+
+  // Migration: Add credit_count and debit_count if they don't exist
+  try {
+    wrapper.exec(`ALTER TABLE statements ADD COLUMN credit_count INTEGER DEFAULT 0`);
+  } catch (e) { /* column already exists */ }
+  try {
+    wrapper.exec(`ALTER TABLE statements ADD COLUMN debit_count INTEGER DEFAULT 0`);
+  } catch (e) { /* column already exists */ }
+
 
   wrapper.exec(`
     CREATE TABLE IF NOT EXISTS categories (
@@ -208,12 +219,22 @@ export async function initializeDatabase() {
       category_id INTEGER,
       status TEXT DEFAULT 'UNCATEGORIZED',
       notes TEXT,
+      is_archived BOOLEAN DEFAULT 0,
+      archived_at DATETIME,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (statement_id) REFERENCES statements(id),
       FOREIGN KEY (category_id) REFERENCES categories(id)
     )
   `);
+
+  // Migration: Add is_archived and archived_at if they don't exist
+  try {
+    wrapper.exec(`ALTER TABLE transactions ADD COLUMN is_archived BOOLEAN DEFAULT 0`);
+  } catch (e) { /* column already exists */ }
+  try {
+    wrapper.exec(`ALTER TABLE transactions ADD COLUMN archived_at DATETIME`);
+  } catch (e) { /* column already exists */ }
 
   wrapper.exec(`
     CREATE TABLE IF NOT EXISTS transaction_files (

@@ -4,6 +4,7 @@ import Dashboard from './pages/Dashboard';
 import UploadStatement from './pages/UploadStatement';
 import TransactionsList from './pages/TransactionsList';
 import Reports from './pages/Reports';
+import ReconciliationPage from './pages/ReconciliationPage';
 import PayrollDashboard from './pages/PayrollDashboard';
 import PayrollBreakdown from './pages/PayrollBreakdown';
 import StaffDirectory from './pages/StaffDirectory';
@@ -11,7 +12,7 @@ import StaffProfile from './pages/StaffProfile';
 import AttendancePage from './pages/AttendancePage';
 import LanguageToggle from './components/LanguageToggle';
 import MonthPicker from './components/MonthPicker';
-import { getDashboard } from './services/api';
+import { getDashboard, reconciliationAPI } from './services/api';
 
 export const AppContext = createContext();
 
@@ -26,6 +27,7 @@ function Sidebar({ collapsed, onToggle }) {
     { to: '/', label: 'Dashboard', icon: DashboardIcon },
     { to: '/upload', label: 'Upload Statement', icon: UploadIcon },
     { to: '/transactions', label: 'Transactions', icon: ListIcon },
+    { to: '/reconciliation', label: 'Reconciliation', icon: ScaleIcon },
     { to: '/reports', label: 'Reports', icon: ReportIcon },
     { divider: true },
     { label: 'Payroll', icon: PayrollIcon, section: true },
@@ -114,6 +116,8 @@ function AppShell() {
   const [collapsed, setCollapsed] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState('');
   const [availableMonths, setAvailableMonths] = useState([]);
+  const [selectedStatement, setSelectedStatement] = useState('');
+  const [availableStatements, setAvailableStatements] = useState([]);
   const [refreshKey, setRefreshKey] = useState(0);
 
   const triggerRefresh = () => setRefreshKey((k) => k + 1);
@@ -127,13 +131,34 @@ function AppShell() {
         }
       }
     }).catch(() => { });
+
+    reconciliationAPI.getStatements().then((res) => {
+      if (res.data && res.data.success) {
+        setAvailableStatements(res.data.data);
+      }
+    }).catch(() => { });
   }, [refreshKey]);
+
+  const handleStatementChange = (statementId) => {
+    setSelectedStatement(statementId);
+    // Auto-update month to match statement's month
+    if (statementId) {
+      const stmt = availableStatements.find(s => s.id.toString() === statementId.toString());
+      if (stmt && stmt.month_year) {
+        setSelectedMonth(stmt.month_year);
+      }
+    }
+  };
 
   const contextValue = {
     selectedMonth,
     setSelectedMonth,
     availableMonths,
     setAvailableMonths,
+    selectedStatement,
+    setSelectedStatement: handleStatementChange,
+    availableStatements,
+    setAvailableStatements,
     refreshKey,
     triggerRefresh,
   };
@@ -156,6 +181,20 @@ function AppShell() {
             </div>
 
             <div className="flex items-center gap-3">
+              {availableStatements.length > 0 && (
+                <select
+                  value={selectedStatement}
+                  onChange={(e) => handleStatementChange(e.target.value)}
+                  className="px-3 py-2 border-2 border-outline rounded bg-surface text-on-surface text-body-sm focus:border-primary focus:outline-none"
+                >
+                  <option value="">All Statements</option>
+                  {availableStatements.map((stmt) => (
+                    <option key={stmt.id} value={stmt.id}>
+                      {stmt.month_year} - {stmt.bank_name}
+                    </option>
+                  ))}
+                </select>
+              )}
               {availableMonths.length > 0 && (
                 <MonthPicker
                   value={selectedMonth}
@@ -173,6 +212,7 @@ function AppShell() {
               <Route path="/" element={<Dashboard />} />
               <Route path="/upload" element={<UploadStatement />} />
               <Route path="/transactions" element={<TransactionsList />} />
+              <Route path="/reconciliation" element={<ReconciliationPage />} />
               <Route path="/reports" element={<Reports />} />
               <Route path="/payroll" element={<PayrollDashboard />} />
               <Route path="/payroll/:month" element={<PayrollBreakdown />} />
@@ -284,6 +324,14 @@ function CalendarIcon({ className }) {
       <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
       <line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" />
       <line x1="3" y1="10" x2="21" y2="10" />
+    </svg>
+  );
+}
+
+function ScaleIcon({ className }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 2v20M2 6h20M3 12h1M20 12h1M5 18h14M7 12v-2M9 12v-3M12 12v-4M15 12v-3M17 12v-2" />
     </svg>
   );
 }

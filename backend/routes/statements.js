@@ -241,6 +241,16 @@ router.post('/upload', upload.single('file'), async (req, res, next) => {
 
     insertAll();
 
+    // Calculate and store credit/debit counts from original statement
+    const creditCount = parsed.transactions.filter(t => t.transaction_type === 'CREDIT').length;
+    const debitCount = parsed.transactions.filter(t => t.transaction_type === 'DEBIT').length;
+
+    db.prepare(`
+      UPDATE statements
+      SET credit_count = ?, debit_count = ?
+      WHERE id = ?
+    `).run(creditCount, debitCount, statementId);
+
     res.json({
       success: true,
       data: {

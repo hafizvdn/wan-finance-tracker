@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
-import { getTransactions, updateTransaction, getCategories, bulkCategorize, deleteTransaction, bulkDeleteTransactions } from '../services/api';
+import { getTransactions, updateTransaction, getCategories, bulkCategorize, deleteTransaction, bulkDeleteTransactions, restoreTransaction } from '../services/api';
 import { useAppContext } from '../App';
+import ConfirmDialog from '../components/ConfirmDialog';
 
 export default function TransactionsList() {
   const { t } = useTranslation();
-  const { selectedMonth, refreshKey, triggerRefresh } = useAppContext();
+  const { selectedMonth, selectedStatement, refreshKey, triggerRefresh } = useAppContext();
   const [searchParams] = useSearchParams();
 
   const [transactions, setTransactions] = useState([]);
@@ -19,6 +20,7 @@ export default function TransactionsList() {
   const [filterCategory, setFilterCategory] = useState('');
   const [filterStatus, setFilterStatus] = useState(searchParams.get('status') || '');
   const [filterType, setFilterType] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
   const [sortBy, setSortBy] = useState('transaction_date');
   const [sortOrder, setSortOrder] = useState('ASC');
 
@@ -32,6 +34,16 @@ export default function TransactionsList() {
   const [selected, setSelected] = useState(new Set());
   const [bulkCategory, setBulkCategory] = useState('');
 
+  // Confirm Dialog
+  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+  const [confirmData, setConfirmData] = useState({
+    title: '',
+    message: '',
+    confirmText: '',
+    isDanger: true,
+    action: null,
+  });
+
   const fetchTransactions = useCallback(async (page = 1) => {
     setLoading(true);
     try {
@@ -41,11 +53,17 @@ export default function TransactionsList() {
         sort_by: sortBy,
         sort_order: sortOrder,
       };
-      if (selectedMonth) params.month_year = selectedMonth;
+      // If statement is selected, it auto-updates the month in context
+      // So we always use selectedMonth (which is either user-selected or auto-updated by statement)
+      if (selectedMonth) {
+        params.month_year = selectedMonth;
+      }
       if (search) params.search = search;
       if (filterCategory) params.category_id = filterCategory;
       if (filterStatus) params.status = filterStatus;
       if (filterType) params.transaction_type = filterType;
+      if (selectedStatement) params.statement_id = selectedStatement;
+      if (showArchived) params.show_archived = 'true';
 
       const res = await getTransactions(params);
       if (res.success) {
@@ -57,7 +75,7 @@ export default function TransactionsList() {
     } finally {
       setLoading(false);
     }
-  }, [selectedMonth, search, filterCategory, filterStatus, filterType, sortBy, sortOrder]);
+  }, [selectedMonth, selectedStatement, search, filterCategory, filterStatus, filterType, showArchived, sortBy, sortOrder]);
 
   useEffect(() => {
     getCategories().then((res) => {
@@ -160,25 +178,64 @@ export default function TransactionsList() {
 
   async function handleBulkDelete() {
     if (selected.size === 0) return;
-    if (!window.confirm(`${t('common.confirm')} ${selected.size} transactions?`)) return;
 
-    try {
-      await bulkDeleteTransactions([...selected]);
-      setSelected(new Set());
-      fetchTransactions(pagination.page);
-      triggerRefresh();
-    } catch (err) {
-      console.error(err);
-    }
+    setConfirmData({
+      title: 'Delete Transactions',
+      message: `Are you sure you want to delete ${selected.size} transaction${selected.size > 1 ? 's' : ''}? This action cannot be undone.`,
+      confirmText: 'Delete',
+      isDanger: true,
+      action: async () => {
+        try {
+          await bulkDeleteTransactions([...selected]);
+          setSelected(new Set());
+          fetchTransactions(pagination.page);
+          triggerRefresh();
+        } catch (err) {
+          console.error(err);
+        }
+      },
+    });
+    setIsConfirmOpen(true);
   }
 
   async function handleDelete() {
     if (!editingTx) return;
-    if (!window.confirm(t('common.confirm'))) return;
+
+    setConfirmData({
+      title: 'Delete Transaction',
+      message: `Are you sure you want to delete this transaction from ${editingTx.merchant_name}? This action cannot be undone.`,
+      confirmText: 'Delete',
+      isDanger: true,
+      action: async () => {
+        setSaving(true);
+        try {
+          await deleteTransaction(editingTx.id);
+          setEditingTx(null);
+          fetchTransactions(pagination.page);
+          triggerRefresh();
+        } catch (err) {
+          console.error(err);
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
+    setIsConfirmOpen(true);
+  }
+
+  async function handleConfirm() {
+    if (confirmData.action) {
+      await confirmData.action();
+      setIsConfirmOpen(false);
+    }
+  }
+
+  async function handleRestore() {
+    if (!editingTx) return;
 
     setSaving(true);
     try {
-      await deleteTransaction(editingTx.id);
+      await restoreTransaction(editingTx.id);
       setEditingTx(null);
       fetchTransactions(pagination.page);
       triggerRefresh();
@@ -253,6 +310,15 @@ export default function TransactionsList() {
             <option value="CREDIT">{t('transactionsList.credit')}</option>
           </select>
         </div>
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={showArchived}
+            onChange={(e) => setShowArchived(e.target.checked)}
+            className="w-4 h-4 accent-primary"
+          />
+          <span className="text-body-md text-on-surface-variant">{t('transactionsList.showArchived')}</span>
+        </label>
       </div>
 
       {/* Bulk actions */}
@@ -327,12 +393,14 @@ export default function TransactionsList() {
                   </td>
                 </tr>
               ) : (
-                transactions.map((tx) => (
+                transactions.map((tx, idx) => (
                   <tr
                     key={tx.id}
-                    className={`cursor-pointer transition-colors
-                      ${selected.has(tx.id) ? 'bg-primary-container/10' : 'hover:bg-surface-container-low'}`}
+                    className={`cursor-pointer transition-colors ${tx.is_archived ? 'opacity-60' : ''}
+                      ${selected.has(tx.id) ? 'bg-primary-container/10' : tx.is_archived ? 'bg-gray-100' : idx % 2 === 0 ? 'bg-surface-container-low/30' : 'hover:bg-surface-container-low'}
+                      ${selected.has(tx.id) ? '' : 'hover:bg-surface-container-low'}`}
                     onClick={() => openEdit(tx)}
+                    title={tx.is_archived ? `Archived on ${new Date(tx.archived_at).toLocaleDateString()}` : ''}
                   >
                     <td className="table-cell" onClick={(e) => e.stopPropagation()}>
                       <input
@@ -347,7 +415,7 @@ export default function TransactionsList() {
                       {tx.merchant_name}
                     </td>
                     <td className="table-cell">
-                      <span className={`badge text-[11px] ${tx.transaction_type === 'CREDIT' ? 'bg-[#C8E6C9]' : 'bg-[#ffdad6]'}`}>
+                      <span className={`badge text-[11px] font-semibold ${tx.transaction_type === 'CREDIT' ? 'bg-[#C8E6C9] text-[#2E7D32]' : 'bg-[#ffdad6] text-[#C62828]'}`}>
                         {tx.transaction_type}
                       </span>
                     </td>
@@ -361,9 +429,15 @@ export default function TransactionsList() {
                       )}
                     </td>
                     <td className="table-cell">
-                      <StatusBadge status={tx.status} />
+                      {tx.is_archived ? (
+                        <span className="badge bg-gray-300 text-gray-700 text-[11px] font-semibold">🗂️ ARCHIVED</span>
+                      ) : (
+                        <StatusBadge status={tx.status} />
+                      )}
                     </td>
-                    <td className="table-cell text-right font-semibold whitespace-nowrap text-body-md">
+                    <td className={`table-cell text-right font-bold whitespace-nowrap text-body-md ${
+                      tx.transaction_type === 'CREDIT' ? 'text-[#2E7D32]' : 'text-[#C62828]'
+                    }`}>
                       {formatRM(tx.amount)}
                     </td>
                   </tr>
@@ -403,11 +477,19 @@ export default function TransactionsList() {
       {editingTx && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40">
           <div
-            className="card w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto"
+            className={`card w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto border-2 ${editingTx.is_archived ? 'border-gray-400 bg-gray-50' : ''}`}
             onClick={(e) => e.stopPropagation()}
           >
+            {/* Archived Banner */}
+            {editingTx.is_archived && (
+              <div className="bg-gray-300 text-gray-700 px-4 py-3 mb-4 flex items-center gap-2 font-semibold text-sm">
+                <span>🗂️</span>
+                <span>{t('common.archived')} ({t('transactionsList.archivedOn')} {new Date(editingTx.archived_at).toLocaleDateString()})</span>
+              </div>
+            )}
+
             <div className="flex items-center justify-between mb-4">
-              <p className="text-headline-sm font-headline">{t('payrollBreakdown.title')}</p>
+              <p className="text-headline-sm font-headline">{t('transactionsList.transactionDetails')}</p>
               <button
                 onClick={() => setEditingTx(null)}
                 className="w-8 h-8 flex items-center justify-center border-2 border-on-surface
@@ -419,28 +501,28 @@ export default function TransactionsList() {
 
             <div className="space-y-3 mb-6">
               <DetailRow label={t('common.date')} value={editingTx.transaction_date} />
-              <DetailRow label="Merchant" value={editingTx.merchant_name} />
+              <DetailRow label={t('transactionsList.merchant')} value={editingTx.merchant_name} />
               <DetailRow label={t('common.amount')} value={formatRM(editingTx.amount)} />
-              <DetailRow label="Type" value={editingTx.transaction_type} />
+              <DetailRow label={t('transactionsList.type')} value={editingTx.transaction_type} />
               {editingTx.reference_no && (
-                <DetailRow label="Reference" value={editingTx.reference_no} />
+                <DetailRow label={t('transactionsList.reference')} value={editingTx.reference_no} />
               )}
               {editingTx.balance_after != null && (
-                <DetailRow label="Balance After" value={formatRM(editingTx.balance_after)} />
+                <DetailRow label={t('transactionsList.balanceAfter')} value={formatRM(editingTx.balance_after)} />
               )}
             </div>
 
             <div className="space-y-4">
               <div>
                 <label className="block text-label-bold text-on-surface-variant uppercase tracking-wider mb-1.5">
-                  Category
+                  {t('dashboard.category')}
                 </label>
                 <select
                   value={editCategory}
                   onChange={(e) => setEditCategory(e.target.value)}
                   className="select-field"
                 >
-                  <option value="">-- Select Category --</option>
+                  <option value="">{t('transactionsList.selectCategory')}</option>
                   {categories.map((c) => (
                     <option key={c.id} value={c.id}>{c.category_name}</option>
                   ))}
@@ -449,27 +531,38 @@ export default function TransactionsList() {
 
               <div>
                 <label className="block text-label-bold text-on-surface-variant uppercase tracking-wider mb-1.5">
-                  Notes
+                  {t('transactionsList.notes')}
                 </label>
                 <textarea
                   value={editNotes}
                   onChange={(e) => setEditNotes(e.target.value)}
                   rows={3}
-                  placeholder="Add notes (optional)..."
+                  placeholder={t('transactionsList.addNotes')}
                   className="input-field resize-none"
                 />
               </div>
             </div>
 
             <div className="flex gap-3 mt-6">
-              <button
-                onClick={handleDelete}
-                disabled={saving}
-                className={`btn-secondary !text-red-500 !border-red-500 hover:!bg-red-50 px-4 ${saving ? 'opacity-50' : ''}`}
-                title="Delete Transaction"
-              >
-                {t('common.delete')}
-              </button>
+              {editingTx.is_archived ? (
+                <button
+                  onClick={handleRestore}
+                  disabled={saving}
+                  className={`btn-secondary !text-green-600 !border-green-600 hover:!bg-green-50 px-4 ${saving ? 'opacity-50' : ''}`}
+                  title={t('reconciliation.title')}
+                >
+                  ↻ {t('common.restore')}
+                </button>
+              ) : (
+                <button
+                  onClick={handleDelete}
+                  disabled={saving}
+                  className={`btn-secondary !text-red-500 !border-red-500 hover:!bg-red-50 px-4 ${saving ? 'opacity-50' : ''}`}
+                  title="Archive Transaction"
+                >
+                  🗑️ {t('common.delete')}
+                </button>
+              )}
               <button
                 onClick={saveEdit}
                 disabled={saving}
@@ -488,6 +581,18 @@ export default function TransactionsList() {
           </div>
         </div>
       )}
+
+      {/* Confirm Dialog */}
+      <ConfirmDialog
+        isOpen={isConfirmOpen}
+        title={confirmData.title}
+        message={confirmData.message}
+        confirmText={confirmData.confirmText}
+        isDanger={confirmData.isDanger}
+        onConfirm={handleConfirm}
+        onCancel={() => setIsConfirmOpen(false)}
+        loading={saving}
+      />
     </div>
   );
 }

@@ -23,6 +23,12 @@ router.get('/', (req, res, next) => {
     let where = [];
     let params = [];
 
+    // Exclude archived transactions by default (unless specifically requested)
+    const showArchived = req.query.show_archived === 'true';
+    if (!showArchived) {
+      where.push('t.is_archived = 0');
+    }
+
     if (statement_id) {
       where.push('t.statement_id = ?');
       params.push(statement_id);
@@ -196,6 +202,7 @@ router.put('/bulk/categorize', (req, res, next) => {
 });
 
 // DELETE /api/transactions/:id
+// ARCHIVE (Soft Delete) - Mark transaction as archived instead of permanent deletion
 router.delete('/:id', (req, res, next) => {
   try {
     const db = getDb();
@@ -206,21 +213,48 @@ router.delete('/:id', (req, res, next) => {
       return res.status(404).json({ success: false, error: 'Transaction not found' });
     }
 
-    const deleteTx = db.transaction(() => {
-      db.prepare('DELETE FROM transaction_files WHERE transaction_id = ?').run(id);
-      db.prepare('DELETE FROM staff_payments WHERE transaction_id = ?').run(id);
-      db.prepare('DELETE FROM transactions WHERE id = ?').run(id);
-    });
+    // Archive the transaction instead of deleting it
+    db.prepare(`
+      UPDATE transactions
+      SET is_archived = 1, archived_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(id);
 
-    deleteTx();
-
-    res.json({ success: true, deleted: id });
+    res.json({ success: true, archived: id });
   } catch (err) {
     next(err);
   }
 });
 
-// POST /api/transactions/bulk/delete
+// RESTORE - Unarchive a transaction
+router.post('/:id/restore', (req, res, next) => {
+  try {
+    const db = getDb();
+    const id = req.params.id;
+
+    const tx = db.prepare('SELECT * FROM transactions WHERE id = ?').get(id);
+    if (!tx) {
+      return res.status(404).json({ success: false, error: 'Transaction not found' });
+    }
+
+    if (!tx.is_archived) {
+      return res.status(400).json({ success: false, error: 'Transaction is not archived' });
+    }
+
+    // Restore the transaction
+    db.prepare(`
+      UPDATE transactions
+      SET is_archived = 0, archived_at = NULL
+      WHERE id = ?
+    `).run(id);
+
+    res.json({ success: true, restored: id });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/transactions/bulk/delete - Archive multiple transactions
 router.post('/bulk/delete', (req, res, next) => {
   try {
     const db = getDb();
@@ -230,21 +264,21 @@ router.post('/bulk/delete', (req, res, next) => {
       return res.status(400).json({ success: false, error: 'No transaction IDs provided' });
     }
 
-    const deleteBulk = db.transaction(() => {
-      const delFiles = db.prepare('DELETE FROM transaction_files WHERE transaction_id = ?');
-      const delStaff = db.prepare('DELETE FROM staff_payments WHERE transaction_id = ?');
-      const delTx = db.prepare('DELETE FROM transactions WHERE id = ?');
+    const archiveBulk = db.transaction(() => {
+      const archiveTx = db.prepare(`
+        UPDATE transactions
+        SET is_archived = 1, archived_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+      `);
 
       for (const id of transaction_ids) {
-        delFiles.run(id);
-        delStaff.run(id);
-        delTx.run(id);
+        archiveTx.run(id);
       }
     });
 
-    deleteBulk();
+    archiveBulk();
 
-    res.json({ success: true, deleted: transaction_ids.length });
+    res.json({ success: true, archived: transaction_ids.length });
   } catch (err) {
     next(err);
   }

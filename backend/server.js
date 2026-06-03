@@ -14,6 +14,7 @@ import attendanceRouter from './routes/attendance.js';
 import overtimeRouter from './routes/overtime.js';
 import advancesRouter from './routes/advances.js';
 import payrollRouter from './routes/payroll.js';
+import reconciliationRouter from './routes/reconciliation.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -60,6 +61,7 @@ app.use('/api/transactions', transactionsRouter);
 app.use('/api/categories', categoriesRouter);
 app.use('/api/dashboard', dashboardRouter);
 app.use('/api/reports', reportsRouter);
+app.use('/api/reconciliation', reconciliationRouter);
 app.use('/api/payroll/staff', staffRouter);
 app.use('/api/payroll/attendance', attendanceRouter);
 app.use('/api/payroll/overtime', overtimeRouter);

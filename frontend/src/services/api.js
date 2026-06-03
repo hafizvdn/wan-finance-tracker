@@ -57,6 +57,11 @@ export async function deleteTransaction(id) {
   return res.data;
 }
 
+export async function restoreTransaction(id) {
+  const res = await api.post(`/transactions/${id}/restore`);
+  return res.data;
+}
+
 export async function bulkDeleteTransactions(transactionIds) {
   const res = await api.post('/transactions/bulk/delete', {
     transaction_ids: transactionIds,
@@ -293,6 +298,12 @@ export const statementsAPI = {
   getAll: (params) => api.get('/statements', { params }),
   getById: (id) => api.get(`/statements/${id}`),
   delete: (id) => api.delete(`/statements/${id}`),
+};
+
+// ===== RECONCILIATION API OBJECT =====
+export const reconciliationAPI = {
+  validate: (statementId) => api.get('/reconciliation/validate', { params: { statement_id: statementId } }),
+  getStatements: (params) => api.get('/reconciliation/statements', { params }),
 };
 
 export default api;
