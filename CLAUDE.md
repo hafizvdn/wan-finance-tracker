@@ -31,11 +31,11 @@
 - **State machine parsing**: Properly assembles multi-line transactions
 - **Reference number tracking**: Prevents false merges of similar transactions
 
-### ✅ Full i18n Support
+### ✅ Full i18n Support (i18next)
 - **English & Malay (Bahasa Melayu)** complete translations
-- **170 translation keys** synchronized between languages
-- **Language toggle** in header - accessible from all pages
-- All 9 pages fully localized
+- **170+ translation keys** synchronized between languages
+- **Language toggle** in header with localStorage persistence
+- All 10 pages fully localized
 
 ### ✅ Complete Application Features
 - **Payroll System**: Staff salaries, deductions, advances, approvals
@@ -77,61 +77,88 @@ wan-advertising/
 ├── backend/
 │   ├── data/
 │   │   └── wan_advertising.db          # SQLite database
+│   ├── middleware/
+│   │   └── errorHandler.js             # Global error handling middleware
 │   ├── routes/
-│   │   ├── statements.js               # Bank statement upload & processing
-│   │   ├── transactions.js             # Transaction CRUD
-│   │   ├── dashboard.js                # Financial dashboard
-│   │   ├── payroll.js                  # Payroll management
-│   │   ├── staff.js                    # Staff management
-│   │   └── [other routes]
+│   │   ├── statements.js               # 🔑 Bank statement upload & 3-layer duplicate detection
+│   │   ├── transactions.js             # Transaction CRUD & filtering
+│   │   ├── dashboard.js                # Financial dashboard metrics
+│   │   ├── payroll.js                  # Payroll generation & management
+│   │   ├── staff.js                    # Staff CRUD & profiles
+│   │   ├── attendance.js               # Daily attendance tracking & leaves
+│   │   ├── advances.js                 # Staff advance requests & approvals
+│   │   ├── overtime.js                 # Overtime hour tracking
+│   │   ├── reconciliation.js           # 🔑 Match bank transactions with payroll/advances
+│   │   ├── reports.js                  # PDF/Excel report generation
+│   │   └── categories.js               # Transaction category management
 │   ├── utils/
-│   │   ├── pdfParser.js                # 🔑 Public Bank PDF parser (KEY FILE)
+│   │   ├── pdfParser.js                # 🔑 Public Bank PDF parser (TX_KEYWORDS, state machine)
 │   │   ├── pdfParserMuamalat.js        # Bank Muamalat PDF parser
-│   │   ├── categorizer.js              # Transaction categorization
-│   │   ├── reconciliation.js           # Payroll/advance matching
-│   │   └── [utility functions]
-│   ├── database.js                     # SQLite initialization
-│   ├── server.js                       # Express app setup
+│   │   ├── pdfParserBM.js              # Bank Negara Malaysia PDF parser
+│   │   ├── categorizer.js              # Auto-categorize transactions
+│   │   ├── reconciliation.js           # Match transactions with payroll items
+│   │   └── workSchedule.js             # Work days, overtime, attendance rules
+│   ├── database.js                     # 🔑 SQLite schema initialization
+│   ├── server.js                       # Express app & middleware setup
+│   ├── seedDummyData.js                # Test data generator
 │   └── package.json
 │
 ├── frontend/
 │   ├── src/
 │   │   ├── pages/
-│   │   │   ├── Dashboard.jsx
-│   │   │   ├── PayrollDashboard.jsx
-│   │   │   ├── PayrollBreakdown.jsx
-│   │   │   ├── StaffDirectory.jsx
-│   │   │   ├── StaffProfile.jsx
-│   │   │   ├── AttendancePage.jsx
-│   │   │   ├── UploadStatement.jsx     # 🔑 Statement upload UI
-│   │   │   ├── Reports.jsx
-│   │   │   └── TransactionsList.jsx
+│   │   │   ├── Dashboard.jsx           # Main financial overview
+│   │   │   ├── TransactionsList.jsx    # Transaction listing & filtering
+│   │   │   ├── UploadStatement.jsx     # 🔑 Bank PDF upload with duplicate warnings
+│   │   │   ├── PayrollDashboard.jsx    # Monthly payroll overview
+│   │   │   ├── PayrollBreakdown.jsx    # Detailed payroll breakdown per employee
+│   │   │   ├── StaffDirectory.jsx      # Employee directory
+│   │   │   ├── StaffProfile.jsx        # Individual staff profile
+│   │   │   ├── AttendancePage.jsx      # Attendance tracking & leaves
+│   │   │   ├── ReconciliationPage.jsx  # 🔑 Match bank transactions with payroll
+│   │   │   └── Reports.jsx             # Generate PDF/Excel reports
 │   │   ├── components/
-│   │   │   ├── LanguageToggle.jsx      # 🔑 Language switcher
-│   │   │   └── [other components]
+│   │   │   ├── LanguageToggle.jsx      # 🔑 Language switcher (EN ↔ BM)
+│   │   │   ├── ConfirmDialog.jsx       # Reusable confirmation modal
+│   │   │   └── MonthPicker.jsx         # Month/year selector
+│   │   ├── services/
+│   │   │   └── api.js                  # 🔑 Axios HTTP client for backend
+│   │   ├── utils/
+│   │   │   └── currency.js             # RM currency formatting
 │   │   ├── locales/
 │   │   │   ├── en/
-│   │   │   │   └── translation.json    # English (170 keys)
+│   │   │   │   └── translation.json    # English (170+ keys)
 │   │   │   └── bm/
-│   │   │       └── translation.json    # Malay (170 keys)
-│   │   ├── services/
-│   │   │   └── api.js                  # API client
-│   │   ├── i18n.js                     # i18next configuration
-│   │   ├── App.jsx                     # Main app component
-│   │   └── App.css
+│   │   │       └── translation.json    # Malay/Bahasa Melayu (170+ keys)
+│   │   ├── i18n.js                     # 🔑 i18next internationalization config
+│   │   ├── main.jsx                    # React entry point
+│   │   ├── App.jsx                     # Main router & navigation
+│   │   ├── index.css                   # Global styles
+│   │   └── App.css                     # App-specific styles
+│   ├── vite.config.js                  # Vite dev server config
+│   ├── tailwind.config.js              # Tailwind CSS customization
+│   ├── postcss.config.js               # PostCSS config
+│   ├── index.html                      # HTML entry point
 │   └── package.json
 │
 ├── uploads/
-│   └── statements/                     # Uploaded PDF statements stored here
+│   ├── statements/                     # Uploaded bank PDF statements
+│   └── receipts/                       # Uploaded receipt files
 │
-└── CLAUDE.md                           # This file
+├── .gitignore                          # Git ignore rules
+├── CLAUDE.md                           # This file (project documentation)
+└── DATABASE_CLEANUP.md                 # Database reset instructions
 ```
 
-**🔑 KEY FILES for Future Development:**
-- `backend/utils/pdfParser.js` - Where PDF parsing logic lives (TX_KEYWORDS, state machine)
-- `backend/routes/statements.js` - Bank statement upload & 3-layer duplicate detection
-- `frontend/src/pages/UploadStatement.jsx` - Statement upload UI with duplicate warnings
-- `frontend/src/components/LanguageToggle.jsx` - Language switching mechanism
+**🔑 CRITICAL FILES for Development:**
+1. **`backend/utils/pdfParser.js`** - Core PDF parsing logic; add new keywords here
+2. **`backend/routes/statements.js`** - Bank statement upload & duplicate detection (3 layers)
+3. **`backend/database.js`** - Database schema definition (tables, indexes)
+4. **`backend/routes/reconciliation.js`** - Reconciliation algorithm (NEW)
+5. **`frontend/src/pages/UploadStatement.jsx`** - Statement upload UI with warnings
+6. **`frontend/src/pages/ReconciliationPage.jsx`** - Reconciliation UI (NEW)
+7. **`frontend/src/components/LanguageToggle.jsx`** - Language switcher mechanism
+8. **`frontend/src/i18n.js`** - i18n configuration & translation setup
+9. **`frontend/src/services/api.js`** - Backend API client (Axios instance)
 
 ---
 
@@ -287,6 +314,44 @@ See `backend/database.js` for full schema.
 
 ---
 
+## Component Overview
+
+### Frontend Components
+
+| Component | Purpose |
+|-----------|---------|
+| `LanguageToggle.jsx` | English/Malay language switcher - appears in header |
+| `ConfirmDialog.jsx` | Reusable modal for confirmations (delete, override, etc.) |
+| `MonthPicker.jsx` | Date picker for month/year selection |
+| `Dashboard.jsx` | Main page - financial overview, totals, metrics |
+| `TransactionsList.jsx` | View all transactions with filters, search, pagination |
+| `UploadStatement.jsx` | Bank PDF upload with duplicate warnings (3-layer protection) |
+| `PayrollDashboard.jsx` | Monthly payroll overview & summary |
+| `PayrollBreakdown.jsx` | Detailed per-employee payroll breakdown |
+| `StaffDirectory.jsx` | List all employees |
+| `StaffProfile.jsx` | Individual employee details, salary, history |
+| `AttendancePage.jsx` | Daily attendance, leave tracking, overtime |
+| `ReconciliationPage.jsx` | Match bank transactions with payroll items (NEW) |
+| `Reports.jsx` | Generate PDF/Excel financial reports |
+
+### Backend Routes
+
+| Route | File | Purpose |
+|-------|------|---------|
+| `/api/statements` | `statements.js` | Upload PDF, parse transactions, duplicate detection |
+| `/api/transactions` | `transactions.js` | CRUD, filtering, categorization |
+| `/api/payroll` | `payroll.js` | Generate & manage monthly payroll |
+| `/api/staff` | `staff.js` | Employee CRUD & profiles |
+| `/api/attendance` | `attendance.js` | Attendance tracking, leaves, overtime |
+| `/api/advances` | `advances.js` | Staff advance requests & approvals |
+| `/api/overtime` | `overtime.js` | Overtime hours tracking |
+| `/api/reconciliation` | `reconciliation.js` | Match transactions with payroll (NEW) |
+| `/api/dashboard` | `dashboard.js` | Financial metrics & summaries |
+| `/api/reports` | `reports.js` | Generate PDF/Excel reports |
+| `/api/categories` | `categories.js` | Transaction category management |
+
+---
+
 ## Common Tasks
 
 ### Add a New Page with Malay Support
@@ -300,46 +365,66 @@ See `backend/database.js` for full schema.
    - `frontend/src/locales/en/translation.json`
    - `frontend/src/locales/bm/translation.json`
 4. Use: `<h1>{t('mypage.title')}</h1>`
+5. Register route in `frontend/src/App.jsx`
 
-### Support New Bank PDF Format
-1. Copy and modify `backend/utils/pdfParser.js`
-2. Create new parser function (e.g., `parseStatementPDF`)
-3. Add to `backend/routes/statements.js`:
-   ```javascript
-   if (bankType === 'NEW_BANK') {
-     parsed = await parseNewBank(filePath);
-   }
-   ```
-4. Test with sample PDF to verify transaction extraction
-
-### Handle New Transaction Type
+### Add a New Transaction Type
 1. Add keyword to `TX_KEYWORDS` in `backend/utils/pdfParser.js`
 2. Update `determineTxType()` if special CR/DR handling needed
-3. Test with bank statement containing that transaction type
+3. Update `categorizer.js` if custom category needed
+4. Test with bank statement containing that transaction
+
+### Support New Bank PDF Format
+1. Create new parser: `backend/utils/pdfParserNewBank.js`
+2. Copy structure from `pdfParser.js` or `pdfParserMuamalat.js`
+3. Add detection logic to `backend/routes/statements.js`:
+   ```javascript
+   if (bankName === 'NEW_BANK') {
+     parsed = await parseNewBankStatement(filePath);
+   }
+   ```
+4. Test thoroughly with sample statements
+
+### Add New Reconciliation Rule
+1. Edit `backend/utils/reconciliation.js` - add matching logic
+2. Update `backend/routes/reconciliation.js` - expose as API endpoint
+3. Add UI in `frontend/src/pages/ReconciliationPage.jsx`
+4. Test with sample payroll & transaction data
 
 ---
 
 ## Testing Checklist
 
 ### Bank Statement Upload
-- [ ] Upload valid Public Bank statement
+- [ ] Upload valid Public Bank PDF statement
 - [ ] Verify transaction count matches bank statement
 - [ ] Verify debit total matches bank statement
 - [ ] Verify credit total matches bank statement
-- [ ] Try uploading same file again (Layer 1 duplicate protection)
+- [ ] Try uploading same file again (Layer 1 hash protection)
 - [ ] Try uploading same month/bank again (Layer 2 warning + force override)
+- [ ] Verify ConfirmDialog appears for duplicate warnings
+
+### Reconciliation (NEW)
+- [ ] Upload bank statement
+- [ ] Generate payroll for same month
+- [ ] Open Reconciliation page
+- [ ] Verify automatic matching of salary disbursements
+- [ ] Verify unmatched items are flagged
+- [ ] Test manual matching/approval
 
 ### Language Toggle
 - [ ] Click language toggle in header
 - [ ] All page text switches to Malay
 - [ ] Toggle back to English - all text switches back
 - [ ] Refresh page - language preference persists (localStorage)
-- [ ] Check all 9 pages have Malay translations
+- [ ] Check all 10 pages have Malay translations
+- [ ] Verify MonthPicker displays in current language
 
 ### Payroll
 - [ ] Add new staff member
-- [ ] Record attendance
-- [ ] Generate payroll
+- [ ] Record daily attendance
+- [ ] Mark leaves/overtime
+- [ ] Generate payroll for month
+- [ ] Verify salary calculations
 - [ ] Mark payroll as paid
 - [ ] Export payroll report (PDF/Excel)
 
@@ -378,16 +463,39 @@ See `backend/database.js` for full schema.
 
 ---
 
+## Reconciliation System (NEW)
+
+The application now includes a complete reconciliation module to match bank transactions with payroll items:
+
+### Features
+- **Transaction Matching**: Automatically match bank transactions with:
+  - Payroll salary disbursements
+  - Staff advances & repayments
+  - Deductions & allowances
+- **Manual Reconciliation**: UI to review & approve matched items
+- **Discrepancy Detection**: Flag unmatched transactions for review
+- **Reconciliation Reports**: Export matching results
+
+### Implementation
+- `backend/routes/reconciliation.js` - API endpoints for matching
+- `backend/utils/reconciliation.js` - Core matching algorithm
+- `frontend/src/pages/ReconciliationPage.jsx` - UI for reconciliation
+
+---
+
 ## Contact & Maintenance
 
-**Last Updated**: June 2, 2026  
-**Reconciliation Status**: ✅ 100% Complete (347/347 transactions, RM 161,004.12 total)
+**Last Updated**: June 3, 2026  
+**Reconciliation Status**: ✅ 100% Complete (347/347 transactions, RM 161,004.12 total)  
+**Features**: 10 pages, 11 API routes, 170+ translations
 
 For questions on specific implementations:
-- **PDF Parser Issues**: See `backend/utils/pdfParser.js` comments
-- **Translation Issues**: Check `frontend/src/locales/`
-- **Database Issues**: Review `backend/database.js` schema
-- **Duplicate Protection**: Review `backend/routes/statements.js` layers 1-3
+- **PDF Parser**: See `backend/utils/pdfParser.js` - add keywords here for new TX types
+- **Reconciliation**: See `backend/utils/reconciliation.js` - matching algorithm
+- **Duplicate Detection**: See `backend/routes/statements.js` - 3-layer protection
+- **Translations**: Check `frontend/src/locales/` - keep EN/BM in sync
+- **Database Schema**: Review `backend/database.js` - all tables defined here
+- **API Client**: Check `frontend/src/services/api.js` - axios configuration
 
 ---
 
@@ -411,4 +519,71 @@ Common navigation keys used across pages:
 }
 ```
 
-All 170 keys in `frontend/src/locales/bm/translation.json`
+All 170+ keys in `frontend/src/locales/bm/translation.json`
+
+---
+
+## Development Quick Tips
+
+### Before Pushing Code
+1. **Ensure both EN and BM translations are in sync** - check `frontend/src/locales/` before committing
+2. **Test PDF parsing with actual bank statements** - not just mock data
+3. **Verify reconciliation logic** - run test cases with payroll data
+4. **Check API error handling** - use `errorHandler.js` middleware for consistency
+5. **Test language toggle** - ensure page state persists when switching languages
+
+### Debugging Tips
+- **Database issues?** Check `backend/database.js` for schema; use `sqlite3 data/wan_advertising.db` to inspect
+- **PDF not parsing?** Add keywords to `TX_KEYWORDS` in `pdfParser.js`; check line formatting in PDF
+- **API call failing?** Check `frontend/src/services/api.js` - verify endpoint path & axios config
+- **Translation missing?** Add key to both `en/translation.json` AND `bm/translation.json`
+- **State not persisting?** Check if `localStorage` is being used correctly in page component
+
+### Adding Fields to Transactions Table
+1. Update schema in `backend/database.js`
+2. Update PDF parser to extract new field
+3. Update transaction API in `backend/routes/transactions.js`
+4. Update frontend components that display transactions
+5. Add translations for new field labels
+
+### Performance Optimization
+- **Large statement parsing slow?** Consider chunking PDF processing or async workers
+- **Many transactions to load?** Implement pagination in `TransactionsList.jsx`
+- **Search queries slow?** Add database indexes to frequently searched fields in `database.js`
+
+---
+
+## File Dependencies Map
+
+```
+Frontend Routing:
+  App.jsx → pages/* (Dashboard, Payroll, Staff, Attendance, etc.)
+             components/* (LanguageToggle, ConfirmDialog, MonthPicker)
+
+Backend Data Flow:
+  server.js → routes/* → utils/* → database.js
+  statements.js → pdfParser.js → database.js → transactions
+  reconciliation.js → utils/reconciliation.js → payroll & transactions
+
+API Client:
+  api.js (Axios instance) ← used by all page components
+  
+Internationalization:
+  i18n.js → locales/* → useTranslation() in all components
+```
+
+---
+
+## Database Tables
+
+| Table | Key Fields | Purpose |
+|-------|-----------|---------|
+| `statements` | file_hash, month_year, bank_name, total_debit, total_credit | Uploaded PDF records |
+| `transactions` | date, merchant_name, amount, type, category, reference_no | Individual TX entries |
+| `staff` | id, name, position, salary, email | Employee master data |
+| `attendance` | staff_id, date, status, overtime_hours, leave_type | Daily attendance |
+| `payroll_records` | month_year, staff_id, salary, deductions, advances | Monthly payroll data |
+| `advances` | staff_id, date, amount, status, repayment_schedule | Staff advance requests |
+| `categories` | name, keyword, type | Transaction category rules |
+
+See `backend/database.js` for full schema with column types.

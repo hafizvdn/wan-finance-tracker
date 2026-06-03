@@ -16,8 +16,13 @@ const __dirname = path.dirname(__filename);
 
 const router = Router();
 
+// Determine upload directory: use APP_USER_DATA if set (Electron),
+// otherwise use project-relative path (development)
+const baseDir = process.env.APP_USER_DATA || path.join(__dirname, '..', '..');
+const uploadsDir = path.join(baseDir, 'uploads', 'statements');
+
 const storage = multer.diskStorage({
-  destination: path.join(__dirname, '..', '..', 'uploads', 'statements'),
+  destination: uploadsDir,
   filename: (req, file, cb) => {
     const uniqueName = `${Date.now()}_${file.originalname}`;
     cb(null, uniqueName);

@@ -75,6 +75,41 @@ export async function getCategories() {
   return res.data;
 }
 
+export async function createCategory(data) {
+  const res = await api.post('/categories', data);
+  return res.data;
+}
+
+export async function updateCategory(id, data) {
+  const res = await api.put(`/categories/${id}`, data);
+  return res.data;
+}
+
+export async function deleteCategory(id) {
+  const res = await api.delete(`/categories/${id}`);
+  return res.data;
+}
+
+export async function getCategoryRules() {
+  const res = await api.get('/categories/rules');
+  return res.data;
+}
+
+export async function createCategoryRule(data) {
+  const res = await api.post('/categories/rules', data);
+  return res.data;
+}
+
+export async function updateCategoryRule(id, data) {
+  const res = await api.put(`/categories/rules/${id}`, data);
+  return res.data;
+}
+
+export async function deleteCategoryRule(id) {
+  const res = await api.delete(`/categories/rules/${id}`);
+  return res.data;
+}
+
 // --- Dashboard ---
 export async function getDashboard(monthYear) {
   const params = monthYear ? { month_year: monthYear } : {};
