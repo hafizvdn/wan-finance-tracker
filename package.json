@@ -5,15 +5,18 @@
   "author": "WAN Advertising",
   "main": "electron/main.js",
   "scripts": {
-    "dev": "concurrently \"cd backend && npm run dev\" \"cd frontend && npm run dev\"",
+    "dev:restore": "cd backend && npm rebuild better-sqlite3",
+    "dev": "npm run dev:restore && concurrently \"cd backend && npm run dev\" \"cd frontend && npm run dev\"",
     "build": "cd frontend && npm run build",
     "electron:dev": "concurrently \"cd backend && npm run dev\" \"wait-on http://localhost:3000 && electron .\"",
-    "package": "npm run build && npx electron-builder --win"
+    "rebuild-native": "npx electron-rebuild -f -w better-sqlite3 -m backend --runtime electron --version 27.0.0",
+    "package": "npm run build && npm run rebuild-native && npx electron-builder --win && npm run dev:restore"
   },
   "devDependencies": {
+    "@electron/rebuild": "^3.7.2",
+    "concurrently": "^8.2.0",
     "electron": "^27.0.0",
     "electron-builder": "^24.6.4",
-    "concurrently": "^8.2.0",
     "wait-on": "^7.0.1"
   },
   "dependencies": {

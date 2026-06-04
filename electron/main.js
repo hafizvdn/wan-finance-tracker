@@ -1,14 +1,26 @@
-import { app, BrowserWindow, Menu } from 'electron';
-import path from 'path';
-import { fileURLToPath } from 'url';
-import { spawn } from 'child_process';
-import fs from 'fs';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const { app, BrowserWindow, Menu } = require('electron');
+const path = require('path');
+const { spawn } = require('child_process');
+const fs = require('fs');
 
 let mainWindow = null;
 let backendProcess = null;
+
+// Log file for debugging
+let logFile = null;
+function log(msg) {
+  const timestamp = new Date().toISOString();
+  const fullMsg = `[${timestamp}] ${msg}\n`;
+  console.log(fullMsg);
+  if (!logFile) {
+    logFile = path.join(__dirname, '..', 'electron-debug.log');
+  }
+  try {
+    fs.appendFileSync(logFile, fullMsg);
+  } catch (e) {
+    // Ignore file write errors
+  }
+}
 
 // Port configuration
 let PORT = 3000;
@@ -41,41 +53,56 @@ async function findAvailablePort() {
 }
 
 async function startBackend() {
-  // Find available port
   PORT = await findAvailablePort();
-  console.log(`[Electron] Starting backend on port ${PORT}`);
+  log(`[Electron] Starting backend on port ${PORT}`);
 
-  // Set environment variable for app data directory
   const appDataPath = app.getPath('userData');
   process.env.APP_USER_DATA = appDataPath;
   process.env.PORT = PORT.toString();
 
-  // Ensure app data directory exists
   if (!fs.existsSync(appDataPath)) {
     fs.mkdirSync(appDataPath, { recursive: true });
   }
 
-  // Start backend process
-  const backendPath = path.join(__dirname, '..', 'backend', 'server.js');
+  // Correctly resolve backend path for both packaged and dev mode
+  // extraResources copies backend/ to resources/backend/ (not inside asar)
+  let backendDir;
+  if (app.isPackaged) {
+    backendDir = path.join(process.resourcesPath, 'backend');
+  } else {
+    backendDir = path.join(__dirname, '..', 'backend');
+  }
+
+  const backendPath = path.join(backendDir, 'server.js');
+  const nodeModulesPath = path.join(backendDir, 'node_modules');
+
+  log(`[Electron] isPackaged: ${app.isPackaged}`);
+  log(`[Electron] backendDir: ${backendDir}`);
+  log(`[Electron] backendPath: ${backendPath}`);
+  log(`[Electron] backend exists: ${fs.existsSync(backendPath)}`);
+  log(`[Electron] node_modules exists: ${fs.existsSync(nodeModulesPath)}`);
+  log(`[Electron] better-sqlite3 exists: ${fs.existsSync(path.join(nodeModulesPath, 'better-sqlite3'))}`);
+
   backendProcess = spawn('node', [backendPath], {
+    cwd: backendDir,
     env: {
       ...process.env,
       APP_USER_DATA: appDataPath,
       PORT: PORT.toString(),
     },
-    stdio: 'inherit', // Show backend logs in console
+    stdio: ['pipe', 'pipe', 'pipe'],
   });
+
+  backendProcess.stdout.on('data', (data) => log('[Backend] ' + data.toString().trim()));
+  backendProcess.stderr.on('data', (data) => log('[Backend ERROR] ' + data.toString().trim()));
 
   backendProcess.on('error', (err) => {
-    console.error('[Electron] Backend process error:', err);
-    app.quit();
+    log('[Electron] Backend spawn error: ' + err.message);
+    log('[Electron] Error code: ' + err.code);
   });
 
-  backendProcess.on('exit', (code) => {
-    console.log(`[Electron] Backend process exited with code ${code}`);
-    if (code !== 0 && mainWindow) {
-      mainWindow.webContents.send('backend-error', `Backend exited with code ${code}`);
-    }
+  backendProcess.on('exit', (code, signal) => {
+    log(`[Electron] Backend exited: code=${code} signal=${signal}`);
   });
 
   return PORT;
@@ -99,8 +126,8 @@ async function createWindow() {
   console.log(`[Electron] Loading URL: ${url}`);
   mainWindow.loadURL(url);
 
-  // Open DevTools in development (comment out for production)
-  // mainWindow.webContents.openDevTools();
+  // Open DevTools to see console output
+  mainWindow.webContents.openDevTools();
 
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -120,7 +147,7 @@ app.on('ready', async () => {
 
     await createWindow();
   } catch (err) {
-    console.error('[Electron] Failed to start app:', err);
+    log('[Electron] Failed to start app: ' + err);
     app.quit();
   }
 });
@@ -176,7 +203,7 @@ const createMenu = () => {
         {
           label: 'About',
           click: () => {
-            console.log('WAN Advertising Finance Tracker v1.0.0');
+            log('WAN Advertising Finance Tracker v1.0.0');
           },
         },
       ],

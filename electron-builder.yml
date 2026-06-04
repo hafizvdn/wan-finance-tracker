@@ -4,15 +4,19 @@ directories:
   output: dist-electron
 
 files:
-  - backend/**/*
-  - frontend/dist/**/*
+  - package.json
   - electron/**/*
-  - "!backend/node_modules/**/*.md"
-  - "!backend/node_modules/**/*.gyp"
-  - "!backend/node_modules/**/.gitignore"
+  - frontend/dist/**/*
+  - "!**/*.map"
 
-asarUnpack:
-  - backend/node_modules/better-sqlite3/**/*
+extraResources:
+  - from: backend
+    to: backend
+    filter:
+      - "**/*"
+      - "!node_modules/.cache/**"
+      - "!node_modules/.bin/**"
+      - "!**/*.map"
 
 win:
   target:
