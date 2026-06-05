@@ -10,7 +10,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const router = Router();
 
-function getReportData(monthYear) {
+function getReportData(monthYear, year) {
   const db = getDb();
   let dateFilter = '';
   let params = [];
@@ -18,7 +18,16 @@ function getReportData(monthYear) {
   if (monthYear) {
     dateFilter = "WHERE strftime('%Y-%m', t.transaction_date) = ?";
     params = [monthYear];
+  } else if (year) {
+    dateFilter = "WHERE strftime('%Y', t.transaction_date) = ?";
+    params = [year];
   }
+
+  const catDateFilter = monthYear
+    ? "AND strftime('%Y-%m', t.transaction_date) = ?"
+    : year
+    ? "AND strftime('%Y', t.transaction_date) = ?"
+    : '';
 
   const totals = db.prepare(`
     SELECT
@@ -33,8 +42,7 @@ function getReportData(monthYear) {
       COALESCE(SUM(t.amount), 0) as total_amount,
       COUNT(t.id) as count
     FROM categories c
-    LEFT JOIN transactions t ON t.category_id = c.id
-      ${monthYear ? "AND strftime('%Y-%m', t.transaction_date) = ?" : ''}
+    LEFT JOIN transactions t ON t.category_id = c.id ${catDateFilter}
     WHERE c.is_active = 1
     GROUP BY c.id
     HAVING total_amount > 0
@@ -49,24 +57,21 @@ function getReportData(monthYear) {
     ORDER BY t.transaction_date ASC, t.id ASC
   `).all(...params);
 
-  // Staff salary breakdown
   const staffPayments = db.prepare(`
     SELECT t.merchant_name as staff_name, SUM(t.amount) as total_paid, COUNT(*) as payments
     FROM transactions t
     JOIN categories c ON t.category_id = c.id
-    WHERE c.is_staff_related = 1
-    ${monthYear ? "AND strftime('%Y-%m', t.transaction_date) = ?" : ''}
+    WHERE c.is_staff_related = 1 ${catDateFilter ? catDateFilter.replace('AND ', 'AND ') : ''}
     GROUP BY t.merchant_name
     ORDER BY total_paid DESC
   `).all(...params);
 
-  // Statement info
   let statementInfo = null;
   if (monthYear) {
     statementInfo = db.prepare('SELECT * FROM statements WHERE month_year = ? LIMIT 1').get(monthYear);
   }
 
-  return { totals, categories, transactions, staffPayments, statementInfo, monthYear };
+  return { totals, categories, transactions, staffPayments, statementInfo, monthYear, year };
 }
 
 function formatCurrency(amount) {
@@ -84,8 +89,8 @@ function formatMonthYear(my) {
 // POST /api/reports/pdf
 router.post('/pdf', (req, res, next) => {
   try {
-    const { month_year } = req.body;
-    const data = getReportData(month_year);
+    const { month_year, year } = req.body;
+    const data = getReportData(month_year, year);
     const periodLabel = formatMonthYear(month_year);
 
     const doc = new PDFDocument({ size: 'A4', margin: 50, bufferPages: true });
@@ -256,8 +261,8 @@ router.post('/pdf', (req, res, next) => {
 // POST /api/reports/excel
 router.post('/excel', async (req, res, next) => {
   try {
-    const { month_year } = req.body;
-    const data = getReportData(month_year);
+    const { month_year, year } = req.body;
+    const data = getReportData(month_year, year);
     const periodLabel = formatMonthYear(month_year);
 
     const workbook = new ExcelJS.Workbook();

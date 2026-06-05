@@ -2,28 +2,38 @@ import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getDashboard, generatePDFReport, generateExcelReport } from '../services/api';
 import { useAppContext } from '../App';
+import api from '../services/api';
 
 export default function Reports() {
   const { t } = useTranslation();
-  const { selectedMonth, refreshKey } = useAppContext();
+  const { selectedMonth, selectedYear, refreshKey } = useAppContext();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState('');
 
   useEffect(() => {
     setLoading(true);
-    getDashboard(selectedMonth)
+    getDashboard(selectedMonth, !selectedMonth ? selectedYear : undefined)
       .then((res) => {
         if (res.success) setData(res.data);
       })
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, [selectedMonth, refreshKey]);
+  }, [selectedMonth, selectedYear, refreshKey]);
 
   async function handleGeneratePDF() {
     setGenerating('pdf');
     try {
-      await generatePDFReport(selectedMonth);
+      const res = await api.post('/reports/pdf',
+        { month_year: selectedMonth || undefined, year: selectedYear || undefined },
+        { responseType: 'blob' }
+      );
+      const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `WAN_Report_${selectedMonth || selectedYear || 'all'}.pdf`;
+      document.body.appendChild(a); a.click(); a.remove();
+      window.URL.revokeObjectURL(url);
     } catch (err) {
       console.error(err);
     } finally {
@@ -34,7 +44,16 @@ export default function Reports() {
   async function handleGenerateExcel() {
     setGenerating('excel');
     try {
-      await generateExcelReport(selectedMonth);
+      const res = await api.post('/reports/excel',
+        { month_year: selectedMonth || undefined, year: selectedYear || undefined },
+        { responseType: 'blob' }
+      );
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `WAN_Report_${selectedMonth || selectedYear || 'all'}.xlsx`;
+      document.body.appendChild(a); a.click(); a.remove();
+      window.URL.revokeObjectURL(url);
     } catch (err) {
       console.error(err);
     } finally {
@@ -52,19 +71,24 @@ export default function Reports() {
 
   if (!data || data.summary.total_transactions === 0) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <p className="text-on-surface-variant text-body-lg">{t('common.error')}</p>
+      <div className="flex items-center justify-center h-64 flex-col gap-2">
+        <p className="text-on-surface-variant text-body-lg">Tiada data untuk tempoh ini.</p>
+        <p className="text-body-sm text-on-surface-variant">Pilih bulan atau tahun yang berbeza.</p>
       </div>
     );
   }
 
   const { summary, category_breakdown } = data;
-  const period = selectedMonth ? formatMonthLabel(selectedMonth) : 'All Time';
+  const period = selectedMonth
+    ? formatMonthLabel(selectedMonth)
+    : selectedYear
+    ? `Tahun ${selectedYear}`
+    : 'Semua Masa';
 
-  // Separate staff from other categories
-  const staffCategories = category_breakdown.filter((c) => c.is_staff_related);
-  const expenseCategories = category_breakdown.filter((c) => !c.is_staff_related && c.category_name !== 'Income');
-  const incomeCategories = category_breakdown.filter((c) => c.category_name === 'Income');
+  // Separate by is_staff_related flag (not by hardcoded name)
+  const staffCategories   = category_breakdown.filter((c) =>  c.is_staff_related);
+  const expenseCategories = category_breakdown.filter((c) => !c.is_staff_related);
+  const incomeCategories  = [];
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">

@@ -1,21 +1,33 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
-import { getTransactions, updateTransaction, getCategories, bulkCategorize, deleteTransaction, bulkDeleteTransactions, restoreTransaction } from '../services/api';
+import { useSearchParams, useNavigate } from 'react-router-dom';
+import { getTransactions, updateTransaction, getCategories, bulkCategorize, deleteTransaction, bulkDeleteTransactions, restoreTransaction, reconciliationAPI } from '../services/api';
 import { useAppContext } from '../App';
 import ConfirmDialog from '../components/ConfirmDialog';
 
+function isManuallyVerified(statementId, transactionCount) {
+  try {
+    const saved = localStorage.getItem(`compare_checked_${statementId}`);
+    const checkedCount = saved ? JSON.parse(saved).length : 0;
+    return checkedCount >= (transactionCount || 0) && transactionCount > 0;
+  } catch {
+    return false;
+  }
+}
+
 export default function TransactionsList() {
   const { t } = useTranslation();
-  const { selectedMonth, selectedStatement, refreshKey, triggerRefresh } = useAppContext();
+  const { selectedMonth, selectedYear, selectedStatement, refreshKey, triggerRefresh, availableStatements } = useAppContext();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
   const [transactions, setTransactions] = useState([]);
   const [categories, setCats] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [pagination, setPagination] = useState({ page: 1, total: 0, total_pages: 0, limit: 50 });
+  const [pagination, setPagination] = useState({ page: 1, total: 0, total_pages: 0, limit: 10 });
 
   // Filters
+  const [showFilters, setShowFilters] = useState(false);
   const [search, setSearch] = useState('');
   const [filterCategory, setFilterCategory] = useState('');
   const [filterStatus, setFilterStatus] = useState(searchParams.get('status') || '');
@@ -34,6 +46,9 @@ export default function TransactionsList() {
   const [selected, setSelected] = useState(new Set());
   const [bulkCategory, setBulkCategory] = useState('');
 
+  // Reconciliation status per statement: Map<id, {is_reconciled, month_year, bank_name}>
+  const [reconStatus, setReconStatus] = useState(new Map());
+
   // Confirm Dialog
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [confirmData, setConfirmData] = useState({
@@ -49,7 +64,7 @@ export default function TransactionsList() {
     try {
       const params = {
         page,
-        limit: 50,
+        limit: 10,
         sort_by: sortBy,
         sort_order: sortOrder,
       };
@@ -57,6 +72,8 @@ export default function TransactionsList() {
       // So we always use selectedMonth (which is either user-selected or auto-updated by statement)
       if (selectedMonth) {
         params.month_year = selectedMonth;
+      } else if (selectedYear) {
+        params.year = selectedYear;
       }
       if (search) params.search = search;
       if (filterCategory) params.category_id = filterCategory;
@@ -75,12 +92,18 @@ export default function TransactionsList() {
     } finally {
       setLoading(false);
     }
-  }, [selectedMonth, selectedStatement, search, filterCategory, filterStatus, filterType, showArchived, sortBy, sortOrder]);
+  }, [selectedMonth, selectedYear, selectedStatement, search, filterCategory, filterStatus, filterType, showArchived, sortBy, sortOrder]);
 
   useEffect(() => {
     getCategories().then((res) => {
       if (res.success) setCats(res.data);
     });
+    reconciliationAPI.getStatusAll().then((res) => {
+      if (res.data?.success) {
+        const map = new Map(res.data.data.map((s) => [s.id, s]));
+        setReconStatus(map);
+      }
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -106,7 +129,7 @@ export default function TransactionsList() {
           prev.map((t) => (t.id === editingTx.id ? { ...t, ...res.data } : t))
         );
         setEditingTx(null);
-        triggerRefresh();
+        // No triggerRefresh — local state already updated, stays on current page
       }
     } catch (err) {
       console.error(err);
@@ -129,7 +152,7 @@ export default function TransactionsList() {
           prev.map((t) => (t.id === editingTx.id ? { ...t, ...res.data } : t))
         );
 
-        // Find next uncategorized
+        // Find next uncategorized on current page
         const currentIdx = transactions.findIndex((t) => t.id === editingTx.id);
         const next = transactions.slice(currentIdx + 1).find((t) => t.status === 'UNCATEGORIZED');
         if (next) {
@@ -137,7 +160,7 @@ export default function TransactionsList() {
         } else {
           setEditingTx(null);
         }
-        triggerRefresh();
+        // No triggerRefresh — stays on current page
       }
     } catch (err) {
       console.error(err);
@@ -170,7 +193,6 @@ export default function TransactionsList() {
       setSelected(new Set());
       setBulkCategory('');
       fetchTransactions(pagination.page);
-      triggerRefresh();
     } catch (err) {
       console.error(err);
     }
@@ -238,7 +260,6 @@ export default function TransactionsList() {
       await restoreTransaction(editingTx.id);
       setEditingTx(null);
       fetchTransactions(pagination.page);
-      triggerRefresh();
     } catch (err) {
       console.error(err);
     } finally {
@@ -260,6 +281,25 @@ export default function TransactionsList() {
     return <span className="ml-1">{sortOrder === 'ASC' ? '\u2191' : '\u2193'}</span>;
   };
 
+  // A statement is "cleared" if reconciled OR manually verified in Compare
+  const clearedStatementIds = useMemo(() => {
+    const cleared = new Set();
+    for (const [id, stmt] of reconStatus) {
+      if (stmt.is_reconciled) {
+        cleared.add(id);
+      } else if (isManuallyVerified(id, availableStatements?.find((s) => s.id === id)?.transaction_count)) {
+        cleared.add(id);
+      }
+    }
+    return cleared;
+  }, [reconStatus, availableStatements]);
+
+  // Statements that are NOT cleared — need user to go verify in Compare
+  const pendingStatements = useMemo(
+    () => [...reconStatus.values()].filter((s) => !clearedStatementIds.has(s.id)),
+    [reconStatus, clearedStatementIds]
+  );
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -269,57 +309,113 @@ export default function TransactionsList() {
         </p>
       </div>
 
-      {/* Filters */}
-      <div className="card">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-          <input
-            type="text"
-            placeholder={t('transactionsList.searchPlaceholder')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="input-field"
-          />
-          <select
-            value={filterCategory}
-            onChange={(e) => setFilterCategory(e.target.value)}
-            className="select-field"
+      {/* Pending verification banner */}
+      {pendingStatements.length > 0 && (
+        <div className="flex items-start justify-between gap-4 px-4 py-3 bg-amber-50 border-2 border-amber-400 rounded">
+          <div className="flex items-start gap-3">
+            <span className="text-amber-500 text-xl mt-0.5">⚠️</span>
+            <div>
+              <p className="text-body-md font-semibold text-amber-800">
+                {pendingStatements.length} statement{pendingStatements.length > 1 ? 's' : ''} failed reconciliation — transactions hidden
+              </p>
+              <p className="text-body-sm text-amber-700 mt-0.5">
+                {pendingStatements.map((s) => `${s.month_year} (${s.bank_name})`).join(' · ')}
+              </p>
+              <p className="text-body-sm text-amber-600 mt-1">
+                Go to Compare, tick off each transaction against the PDF, then come back.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => navigate('/compare')}
+            className="flex-shrink-0 px-4 py-2 bg-amber-400 hover:bg-amber-500 text-amber-900 font-semibold text-body-sm rounded border-2 border-amber-500 transition-colors whitespace-nowrap"
           >
-            <option value="">{t('transactionsList.allCategories')}</option>
-            <option value="uncategorized">Uncategorized</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>{c.category_name}</option>
-            ))}
-          </select>
-          <select
-            value={filterStatus}
-            onChange={(e) => setFilterStatus(e.target.value)}
-            className="select-field"
-          >
-            <option value="">{t('transactionsList.allStatus')}</option>
-            <option value="UNCATEGORIZED">Uncategorized</option>
-            <option value="CATEGORIZED">Categorized</option>
-            <option value="FLAGGED">Flagged</option>
-          </select>
-          <select
-            value={filterType}
-            onChange={(e) => setFilterType(e.target.value)}
-            className="select-field"
-          >
-            <option value="">{t('transactionsList.allTypes')}</option>
-            <option value="DEBIT">{t('transactionsList.debit')}</option>
-            <option value="CREDIT">{t('transactionsList.credit')}</option>
-          </select>
+            Verify now →
+          </button>
         </div>
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={showArchived}
-            onChange={(e) => setShowArchived(e.target.checked)}
-            className="w-4 h-4 accent-primary"
-          />
-          <span className="text-body-md text-on-surface-variant">{t('transactionsList.showArchived')}</span>
-        </label>
+      )}
+
+      {/* Filter toggle header */}
+      <div className="flex items-center justify-between">
+        <button
+          onClick={() => setShowFilters((v) => !v)}
+          className="flex items-center gap-2 px-4 py-2 border-2 border-outline rounded bg-surface hover:bg-surface-container-low transition-colors text-body-sm font-semibold text-on-surface"
+        >
+          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <line x1="4" y1="6" x2="20" y2="6" /><line x1="8" y1="12" x2="16" y2="12" /><line x1="11" y1="18" x2="13" y2="18" />
+          </svg>
+          Filter &amp; Sort
+          {/* Active filter indicator */}
+          {(search || filterCategory || filterStatus || filterType || showArchived) && (
+            <span className="w-2 h-2 rounded-full bg-primary inline-block" />
+          )}
+          <span className="text-on-surface-variant">{showFilters ? '▲' : '▼'}</span>
+        </button>
       </div>
+
+      {/* Filters — collapsible */}
+      {showFilters && (
+        <div className="card">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <input
+              type="text"
+              placeholder={t('transactionsList.searchPlaceholder')}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="input-field"
+            />
+            <select
+              value={filterCategory}
+              onChange={(e) => setFilterCategory(e.target.value)}
+              className="select-field"
+            >
+              <option value="">{t('transactionsList.allCategories')}</option>
+              <option value="uncategorized">Uncategorized</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>{c.category_name}</option>
+              ))}
+            </select>
+            <select
+              value={filterStatus}
+              onChange={(e) => setFilterStatus(e.target.value)}
+              className="select-field"
+            >
+              <option value="">{t('transactionsList.allStatus')}</option>
+              <option value="UNCATEGORIZED">Uncategorized</option>
+              <option value="CATEGORIZED">Categorized</option>
+              <option value="FLAGGED">Flagged</option>
+            </select>
+            <select
+              value={filterType}
+              onChange={(e) => setFilterType(e.target.value)}
+              className="select-field"
+            >
+              <option value="">{t('transactionsList.allTypes')}</option>
+              <option value="DEBIT">{t('transactionsList.debit')}</option>
+              <option value="CREDIT">{t('transactionsList.credit')}</option>
+            </select>
+          </div>
+          <div className="flex items-center justify-between mt-3">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showArchived}
+                onChange={(e) => setShowArchived(e.target.checked)}
+                className="w-4 h-4 accent-primary"
+              />
+              <span className="text-body-md text-on-surface-variant">{t('transactionsList.showArchived')}</span>
+            </label>
+            {(search || filterCategory || filterStatus || filterType || showArchived) && (
+              <button
+                onClick={() => { setSearch(''); setFilterCategory(''); setFilterStatus(''); setFilterType(''); setShowArchived(false); }}
+                className="text-body-sm text-red-600 hover:underline"
+              >
+                Clear all
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Bulk actions */}
       {selected.size > 0 && (
@@ -393,7 +489,9 @@ export default function TransactionsList() {
                   </td>
                 </tr>
               ) : (
-                transactions.map((tx, idx) => (
+                transactions
+                  .filter((tx) => clearedStatementIds.has(tx.statement_id))
+                  .map((tx, idx) => (
                   <tr
                     key={tx.id}
                     className={`cursor-pointer transition-colors ${tx.is_archived ? 'opacity-60' : ''}
@@ -448,26 +546,42 @@ export default function TransactionsList() {
         </div>
       </div>
 
-      {/* Pagination */}
-      {pagination.total_pages > 1 && (
-        <div className="flex items-center justify-between">
-          <p className="text-body-md text-on-surface-variant">
-            Page {pagination.page} of {pagination.total_pages}
+      {/* Pagination — always visible */}
+      {pagination.total > 0 && (
+        <div className="flex items-center justify-between border-2 border-outline rounded px-4 py-2 bg-surface">
+          <p className="text-body-sm text-on-surface-variant">
+            Page <span className="font-semibold text-on-surface">{pagination.page}</span> of{' '}
+            <span className="font-semibold text-on-surface">{pagination.total_pages}</span>
+            <span className="ml-2 opacity-60">({pagination.total} total)</span>
           </p>
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => fetchTransactions(1)}
+              disabled={pagination.page <= 1}
+              className={`btn-secondary text-sm px-3 ${pagination.page <= 1 ? 'opacity-40 cursor-not-allowed' : ''}`}
+            >
+              «
+            </button>
             <button
               onClick={() => fetchTransactions(pagination.page - 1)}
               disabled={pagination.page <= 1}
               className={`btn-secondary text-sm ${pagination.page <= 1 ? 'opacity-40 cursor-not-allowed' : ''}`}
             >
-              {t('common.back')}
+              ← {t('common.back')}
             </button>
             <button
               onClick={() => fetchTransactions(pagination.page + 1)}
               disabled={pagination.page >= pagination.total_pages}
               className={`btn-secondary text-sm ${pagination.page >= pagination.total_pages ? 'opacity-40 cursor-not-allowed' : ''}`}
             >
-              {t('transactionsList.next')}
+              {t('transactionsList.next')} →
+            </button>
+            <button
+              onClick={() => fetchTransactions(pagination.total_pages)}
+              disabled={pagination.page >= pagination.total_pages}
+              className={`btn-secondary text-sm px-3 ${pagination.page >= pagination.total_pages ? 'opacity-40 cursor-not-allowed' : ''}`}
+            >
+              »
             </button>
           </div>
         </div>
@@ -477,7 +591,7 @@ export default function TransactionsList() {
       {editingTx && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40">
           <div
-            className={`card w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto border-2 ${editingTx.is_archived ? 'border-gray-400 bg-gray-50' : ''}`}
+            className={`card relative w-full max-w-2xl mx-4 border-2 flex flex-col max-h-[88vh] ${editingTx.is_archived ? 'border-gray-400 bg-gray-50' : ''}`}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Archived Banner */}
@@ -488,45 +602,47 @@ export default function TransactionsList() {
               </div>
             )}
 
-            <div className="flex items-center justify-between mb-4">
-              <p className="text-headline-sm font-headline">{t('transactionsList.transactionDetails')}</p>
-              <button
-                onClick={() => setEditingTx(null)}
-                className="w-8 h-8 flex items-center justify-center border-2 border-on-surface
-                  hover:bg-surface-container-high transition-colors text-on-surface text-lg font-bold"
-              >
-                x
-              </button>
+            {/* Close button */}
+            <button
+              onClick={() => setEditingTx(null)}
+              className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center border-2 border-on-surface hover:bg-surface-container-high transition-colors text-on-surface text-lg font-bold"
+            >
+              ×
+            </button>
+
+            {/* Amount + date header */}
+            <div className="flex items-start gap-4 mb-4">
+              <div className={`text-headline-md font-mono font-bold ${editingTx.transaction_type === 'CREDIT' ? 'text-green-600' : 'text-red-600'}`}>
+                {editingTx.transaction_type === 'CREDIT' ? '+' : '−'}{formatRM(editingTx.amount)}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-body-lg font-semibold text-on-surface truncate">{editingTx.merchant_name}</p>
+                <p className="text-body-sm text-on-surface-variant">{editingTx.transaction_date}</p>
+              </div>
             </div>
 
-            <div className="space-y-3 mb-6">
-              <DetailRow label={t('common.date')} value={editingTx.transaction_date} />
-              <DetailRow label={t('transactionsList.merchant')} value={editingTx.merchant_name} />
-              <DetailRow label={t('common.amount')} value={formatRM(editingTx.amount)} />
-              <DetailRow label={t('transactionsList.type')} value={editingTx.transaction_type} />
-              {editingTx.reference_no && (
-                <DetailRow label={t('transactionsList.reference')} value={editingTx.reference_no} />
-              )}
-              {editingTx.balance_after != null && (
-                <DetailRow label={t('transactionsList.balanceAfter')} value={formatRM(editingTx.balance_after)} />
-              )}
-            </div>
+            {/* Description block — full bank text to help identify */}
+            {editingTx.description && (
+              <div className="bg-surface-container-low border border-outline rounded px-3 py-2 mb-4">
+                <p className="text-[10px] font-semibold text-on-surface-variant uppercase tracking-wider mb-1">Bank Description</p>
+                <p className="text-body-sm text-on-surface font-mono whitespace-pre-wrap break-all leading-relaxed">
+                  {editingTx.description}
+                </p>
+              </div>
+            )}
 
-            <div className="space-y-4">
+            {/* Category + notes */}
+            {/* Scrollable content */}
+            <div className="overflow-y-auto flex-1 space-y-3">
               <div>
                 <label className="block text-label-bold text-on-surface-variant uppercase tracking-wider mb-1.5">
                   {t('dashboard.category')}
                 </label>
-                <select
+                <CategoryPicker
+                  categories={categories}
                   value={editCategory}
-                  onChange={(e) => setEditCategory(e.target.value)}
-                  className="select-field"
-                >
-                  <option value="">{t('transactionsList.selectCategory')}</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>{c.category_name}</option>
-                  ))}
-                </select>
+                  onChange={setEditCategory}
+                />
               </div>
 
               <div>
@@ -536,14 +652,15 @@ export default function TransactionsList() {
                 <textarea
                   value={editNotes}
                   onChange={(e) => setEditNotes(e.target.value)}
-                  rows={3}
+                  rows={2}
                   placeholder={t('transactionsList.addNotes')}
                   className="input-field resize-none"
                 />
               </div>
             </div>
 
-            <div className="flex gap-3 mt-6">
+            {/* Sticky footer — always visible */}
+            <div className="flex gap-3 pt-4 border-t-2 border-outline mt-4 flex-shrink-0">
               {editingTx.is_archived ? (
                 <button
                   onClick={handleRestore}
@@ -616,6 +733,40 @@ function StatusBadge({ status }) {
     <span className={`badge text-[11px] ${styles[status] || 'bg-surface-container-high'}`}>
       {status}
     </span>
+  );
+}
+
+function CategoryPicker({ categories, value, onChange }) {
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      {categories.map((c) => {
+        const isSelected = String(value) === String(c.id);
+        const color = c.color_code || '#9E9E9E';
+        return (
+          <button
+            key={c.id}
+            type="button"
+            onClick={() => onChange(String(c.id))}
+            style={{
+              borderColor: isSelected ? color : '#e0e0e0',
+              backgroundColor: isSelected ? `${color}22` : undefined,
+            }}
+            className="text-left px-3 py-2 rounded border-2 transition-all hover:opacity-90"
+          >
+            <div className="flex items-center gap-1.5 mb-0.5">
+              <span
+                className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                style={{ backgroundColor: color }}
+              />
+              <p className="text-body-sm font-semibold text-on-surface leading-tight">{c.category_name}</p>
+            </div>
+            {c.description && (
+              <p className="text-body-xs text-on-surface-variant leading-snug pl-4">{c.description}</p>
+            )}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

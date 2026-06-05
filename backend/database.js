@@ -295,63 +295,149 @@ export async function initializeDatabase() {
     }
   }
 
-  // Seed categories
-  const categoryCount = db.prepare('SELECT COUNT(*) as cnt FROM categories').get();
-  if (categoryCount.cnt === 0) {
-    const categories = [
-      ['Staff Salary', 'Monthly salary payments (10+ staff)', '#FF6B6B', 1],
-      ['Media Buying', 'Google Ads, Facebook, TikTok, digital marketing', '#4ECDC4', 0],
-      ['Freelancer', 'Freelance designers, content creators, etc', '#FFE66D', 0],
-      ['Office Rent', 'Office space rental and maintenance', '#95E1D3', 0],
-      ['Utilities', 'Internet, phone, electricity, water', '#F38181', 0],
-      ['Equipment', 'Computers, cameras, software licenses', '#AA96DA', 0],
-      ['Office Supplies', 'Stationery, printing, office materials, meals', '#FCBAD3', 0],
-      ['Transport', 'Vehicle, fuel, parking, courier', '#A8DADC', 0],
-      ['Professional Fees', 'Accountant, lawyer, consultants', '#B8E0D2', 0],
-      ['Banking', 'Bank fees, interest, charges', '#D6E0F0', 0],
-      ['Other', 'Miscellaneous expenses', '#ECEFF1', 0],
-      ['Income', 'Client payments, revenue, deposits', '#C8E6C9', 0],
-      ['Salary Advance', 'Staff salary advance payments', '#FFA726', 1],
-    ];
-
-    const insertCat = db.transaction(() => {
-      const stmt = db.prepare(
-        'INSERT INTO categories (category_name, description, color_code, is_staff_related) VALUES (?, ?, ?, ?)'
-      );
-      for (const cat of categories) {
-        stmt.run(...cat);
-      }
-    });
-    insertCat();
+  // Migration: add stored_file_name column if missing
+  try {
+    db.exec('ALTER TABLE statements ADD COLUMN stored_file_name TEXT');
+  } catch (e) {
+    // Column already exists — safe to ignore
   }
 
-  // Seed category rules
-  const ruleCount = db.prepare('SELECT COUNT(*) as cnt FROM category_rules').get();
-  if (ruleCount.cnt === 0) {
-    const rules = [
-      [1, 'SALARY', 100], [1, 'GAJI', 100], [1, 'PAYROLL', 100],
-      [2, 'GOOGLE', 90], [2, 'FACEBOOK', 90], [2, 'TIKTOK', 90], [2, 'META', 90],
-      [3, 'DESIGNER', 85], [3, 'FREELANCER', 85], [3, 'FREELANCE', 85],
-      [4, 'RENT', 80], [4, 'SEWA', 80],
-      [5, 'U MOBILE', 80], [5, 'INTERNET', 80], [5, 'TELEKOM', 80], [5, 'TENAGA', 80],
-      [5, 'CELCOM', 80], [5, 'MAXIS', 80], [5, 'DIGI', 80],
-      [6, 'ADOBE', 75], [6, 'MICROSOFT', 75], [6, 'SOFTWARE', 75],
-      [7, 'NILE', 70], [7, 'FOOD', 70], [7, 'STATIONERY', 70],
-      [8, 'REDBUS', 65], [8, 'FUEL', 65], [8, 'PETROL', 65],
-      [8, 'PETRONAS', 65], [8, 'SHELL', 65], [8, 'GRAB', 65], [8, 'PARKING', 65],
-      [10, 'BANK FEE', 50], [10, 'SERVICE CHARGE', 50], [10, 'INTEREST', 50],
-      [12, 'DEPOSIT', 40], [12, 'TRANSFER IN', 40],
-    ];
+  // ── Category definitions (Malay) ────────────────────────────────────────────
+  const CATEGORIES = [
+    // [name, description, color, is_staff_related]
+    ['Hasil Perniagaan',       'Duit masuk dari client, bayaran projek, invois',              '#4CAF50', 0],
+    ['Gaji Pekerja Tetap',     'Gaji bulanan, elaun, bonus pekerja tetap',                    '#F44336', 1],
+    ['Upah Pekerja Part Time', 'Bayaran harian, upah ikut projek, kontraktor',                '#FF9800', 1],
+    ['Operasi & Lapangan',     'Minyak lori, duit makan, elaun pemasangan, toll, parking',    '#2196F3', 0],
+    ['Pembelian & Bekalan',    'Bahan mentah, alatan, stok jual semula, bekalan pejabat, spare part', '#FF5722', 0],
+    ['Caruman Wajib',          'KWSP, PERKESO, caruman berkanun',                             '#9C27B0', 1],
+    ['Utiliti',                'Elektrik, air, internet, telefon',                            '#00BCD4', 0],
+    ['Sewa & Hartanah',        'Sewa premis, deposit pejabat',                                '#795548', 0],
+    ['Cukai & Kerajaan',       'LHDN, duti setem, SST, bayaran kerajaan',                    '#607D8B', 0],
+    ['Pindahan & Lain-lain',   'Pindahan dalaman, bayaran balik, transaksi tidak dikenalpasti','#9E9E9E', 0],
+  ];
 
-    const insertRules = db.transaction(() => {
-      const stmt = db.prepare(
+  // ── Category rules: [category_name, keyword, priority] ──────────────────────
+  const RULES_BY_NAME = [
+    // Hasil Perniagaan — credit/income markers
+    ['Hasil Perniagaan', 'INVOIS',          100],
+    ['Hasil Perniagaan', 'CLIENT',          100],
+    ['Hasil Perniagaan', 'PAYMENT RECEIVE', 95],
+    ['Hasil Perniagaan', 'BAYARAN MASUK',   95],
+
+    // Gaji Pekerja Tetap
+    ['Gaji Pekerja Tetap', 'SALARY',        100],
+    ['Gaji Pekerja Tetap', 'GAJI',          100],
+    ['Gaji Pekerja Tetap', 'PAYROLL',       100],
+    ['Gaji Pekerja Tetap', 'ELAUN',         90],
+    ['Gaji Pekerja Tetap', 'BONUS',         90],
+
+    // Upah Pekerja Part Time
+    ['Upah Pekerja Part Time', 'UPAH',       100],
+    ['Upah Pekerja Part Time', 'FREELANCE',  95],
+    ['Upah Pekerja Part Time', 'FREELANCER', 95],
+    ['Upah Pekerja Part Time', 'KONTRAKTOR', 95],
+    ['Upah Pekerja Part Time', 'PART TIME',  95],
+    ['Upah Pekerja Part Time', 'DESIGNER',   85],
+
+    // Operasi & Lapangan
+    ['Operasi & Lapangan', 'PETROL',     90],
+    ['Operasi & Lapangan', 'PETRONAS',   90],
+    ['Operasi & Lapangan', 'SHELL',      90],
+    ['Operasi & Lapangan', 'FUEL',       90],
+    ['Operasi & Lapangan', 'MINYAK',     90],
+    ['Operasi & Lapangan', 'TOLL',       85],
+    ['Operasi & Lapangan', 'PARKING',    85],
+    ['Operasi & Lapangan', 'GRAB',       80],
+    ['Operasi & Lapangan', 'MAKAN',      80],
+    ['Operasi & Lapangan', 'FOOD',       75],
+    ['Operasi & Lapangan', 'NILE',       75],
+    ['Operasi & Lapangan', 'PEMASANGAN', 85],
+
+    // Pembelian & Bekalan
+    ['Pembelian & Bekalan', 'PEMBELIAN',   95],
+    ['Pembelian & Bekalan', 'BEKALAN',     95],
+    ['Pembelian & Bekalan', 'STOK',        90],
+    ['Pembelian & Bekalan', 'BAHAN',       85],
+    ['Pembelian & Bekalan', 'ALATAN',      85],
+    ['Pembelian & Bekalan', 'PERALATAN',   85],
+    ['Pembelian & Bekalan', 'SPARE PART',  90],
+    ['Pembelian & Bekalan', 'KOMPONEN',    85],
+    ['Pembelian & Bekalan', 'TONER',       80],
+    ['Pembelian & Bekalan', 'STATIONERY',  80],
+    ['Pembelian & Bekalan', 'HARDWARE',    80],
+
+    // Caruman Wajib
+    ['Caruman Wajib', 'KWSP',                  100],
+    ['Caruman Wajib', 'EPF',                   100],
+    ['Caruman Wajib', 'PERKESO',               100],
+    ['Caruman Wajib', 'SOCSO',                 100],
+    ['Caruman Wajib', 'KUMPULAN WANG SIMPANAN', 100],
+
+    // Utiliti
+    ['Utiliti', 'TNB',      90],
+    ['Utiliti', 'TENAGA',   90],
+    ['Utiliti', 'TELEKOM',  90],
+    ['Utiliti', 'CELCOM',   90],
+    ['Utiliti', 'MAXIS',    90],
+    ['Utiliti', 'DIGI',     90],
+    ['Utiliti', 'U MOBILE', 90],
+    ['Utiliti', 'INTERNET', 85],
+    ['Utiliti', 'ELEKTRIK', 85],
+
+    // Sewa & Hartanah
+    ['Sewa & Hartanah', 'SEWA',    100],
+    ['Sewa & Hartanah', 'RENT',    100],
+    ['Sewa & Hartanah', 'DEPOSIT', 85],
+
+    // Cukai & Kerajaan
+    ['Cukai & Kerajaan', 'LHDN',       100],
+    ['Cukai & Kerajaan', 'STAMP DUTY', 100],
+    ['Cukai & Kerajaan', 'SST DR',     100],
+    ['Cukai & Kerajaan', 'SST',         95],
+    ['Cukai & Kerajaan', 'CUKAI',       95],
+
+    // Pindahan & Lain-lain (low priority — catches the rest)
+    ['Pindahan & Lain-lain', 'PINDAHAN',  50],
+    ['Pindahan & Lain-lain', 'TRANSFER',  40],
+    ['Pindahan & Lain-lain', 'REFUND',    50],
+    ['Pindahan & Lain-lain', 'BAYARAN BALIK', 55],
+  ];
+
+  // ── Migration: replace categories if they don't match the new set ─────────────
+  const existingNames = db.prepare('SELECT category_name FROM categories').all().map(r => r.category_name);
+  const newNames = CATEGORIES.map(c => c[0]);
+  const needsUpdate = !newNames.every(n => existingNames.includes(n));
+
+  if (needsUpdate) {
+    db.transaction(() => {
+      // Detach transactions from old categories, clear old data
+      db.exec("UPDATE transactions SET category_id = NULL, status = CASE WHEN status = 'CATEGORIZED' THEN 'UNCATEGORIZED' ELSE status END");
+      db.exec('DELETE FROM category_rules');
+      db.exec('DELETE FROM categories');
+
+      // Insert new categories
+      const insertCat = db.prepare(
+        'INSERT INTO categories (category_name, description, color_code, is_staff_related) VALUES (?, ?, ?, ?)'
+      );
+      for (const cat of CATEGORIES) insertCat.run(...cat);
+
+      // Build name→id map
+      const catMap = new Map(
+        db.prepare('SELECT id, category_name FROM categories').all().map(r => [r.category_name, r.id])
+      );
+
+      // Insert rules using resolved IDs
+      const insertRule = db.prepare(
         'INSERT INTO category_rules (category_id, keyword, priority) VALUES (?, ?, ?)'
       );
-      for (const rule of rules) {
-        stmt.run(...rule);
+      for (const [name, keyword, priority] of RULES_BY_NAME) {
+        const id = catMap.get(name);
+        if (id) insertRule.run(id, keyword, priority);
       }
-    });
-    insertRules();
+    })();
+
+    console.log('Categories updated to new Malay set.');
   }
 
   console.log(`Database initialized successfully at: ${dbPath}`);

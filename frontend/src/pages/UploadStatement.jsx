@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { uploadStatement, statementsAPI } from '../services/api';
+import { uploadStatement, statementsAPI, reconciliationAPI } from '../services/api';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { useAppContext } from '../App';
 
 export default function UploadStatement() {
@@ -13,8 +14,12 @@ export default function UploadStatement() {
   const [error, setError] = useState('');
   const [bankType, setBankType] = useState('PUBLIC_BANK');
   const [recentStatements, setRecentStatements] = useState([]);
+  const [reconStatus, setReconStatus] = useState(new Map()); // id → is_reconciled
   const [duplicateWarning, setDuplicateWarning] = useState(null);
   const [forceUpload, setForceUpload] = useState(false);
+  const [reparsingId, setReparsingId] = useState(null);
+  const [reparseResult, setReparseResult] = useState(null);
+  const [confirmReparse, setConfirmReparse] = useState(null);
   const fileRef = useRef();
   const navigate = useNavigate();
   const { triggerRefresh } = useAppContext();
@@ -25,12 +30,29 @@ export default function UploadStatement() {
 
   async function fetchRecentStatements() {
     try {
-      const res = await statementsAPI.getAll();
-      if (res.data && res.data.data) {
-        setRecentStatements(res.data.data.slice(0, 5));
+      const [stmtRes, reconRes] = await Promise.all([
+        statementsAPI.getAll(),
+        reconciliationAPI.getStatusAll(),
+      ]);
+
+      if (stmtRes.data?.data) {
+        const all = stmtRes.data.data;
+        // Sort: failed first, then by month_year newest first
+        const statusMap = new Map();
+        if (reconRes.data?.success) {
+          for (const s of reconRes.data.data) statusMap.set(s.id, s.is_reconciled);
+        }
+        const sorted = [...all].sort((a, b) => {
+          const aOk = statusMap.get(a.id) ?? true;
+          const bOk = statusMap.get(b.id) ?? true;
+          if (aOk !== bOk) return aOk ? 1 : -1;
+          return b.month_year.localeCompare(a.month_year);
+        });
+        setRecentStatements(sorted);
+        setReconStatus(statusMap);
       }
     } catch (err) {
-      console.error('Failed to fetch recent statements:', err);
+      console.error('Failed to fetch statements:', err);
     }
   }
 
@@ -109,6 +131,24 @@ export default function UploadStatement() {
     handleUpload();
   }
 
+  async function handleReparse(stmt) {
+    setReparsingId(stmt.id);
+    setReparseResult(null);
+    try {
+      const res = await statementsAPI.reparse(stmt.id);
+      if (res.data?.success) {
+        setReparseResult({ stmt, ...res.data.data });
+        fetchRecentStatements();
+        triggerRefresh();
+      }
+    } catch (err) {
+      setReparseResult({ stmt, error: err.response?.data?.error || 'Re-parse failed.' });
+    } finally {
+      setReparsingId(null);
+      setConfirmReparse(null);
+    }
+  }
+
   if (result) {
     return (
       <div className="max-w-2xl mx-auto space-y-6">
@@ -178,6 +218,11 @@ export default function UploadStatement() {
     );
   }
 
+  // Filtered list: ALL failed + up to 5 most recent OK
+  const failedStmts = recentStatements.filter((s) => !(reconStatus.get(s.id) ?? true));
+  const okStmts     = recentStatements.filter((s) =>  (reconStatus.get(s.id) ?? true)).slice(0, 5);
+  const displayStmts = [...failedStmts, ...okStmts];
+
   return (
     <div className="max-w-2xl mx-auto space-y-6">
       <div>
@@ -186,37 +231,6 @@ export default function UploadStatement() {
           {t('common.import')} to import transactions.
         </p>
       </div>
-
-      {/* 🛡️ Recently Uploaded Statements */}
-      {recentStatements.length > 0 && (
-        <div className="card">
-          <p className="text-headline-sm font-headline mb-4">{t('uploadStatement.recentlyUploaded')}</p>
-          <div className="overflow-x-auto border-2 border-on-surface">
-            <table className="w-full text-left">
-              <thead>
-                <tr className="bg-surface-container">
-                  <th className="px-4 py-2 text-body-sm font-semibold">{t('common.month')}</th>
-                  <th className="px-4 py-2 text-body-sm font-semibold">{t('uploadStatement.bank')}</th>
-                  <th className="px-4 py-2 text-body-sm font-semibold">{t('uploadStatement.transactions')}</th>
-                  <th className="px-4 py-2 text-body-sm font-semibold">{t('common.date')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recentStatements.map((stmt) => (
-                  <tr key={stmt.id} className="border-t border-on-surface hover:bg-surface-container-low">
-                    <td className="px-4 py-2 text-body-sm">{stmt.month_year}</td>
-                    <td className="px-4 py-2 text-body-sm">{stmt.bank_name}</td>
-                    <td className="px-4 py-2 text-body-sm">{stmt.transaction_count || 0}</td>
-                    <td className="px-4 py-2 text-body-sm text-on-surface-variant">
-                      {new Date(stmt.upload_date).toLocaleDateString('en-MY')}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
 
       {/* Bank Selector */}
       <div className="card">
@@ -235,10 +249,7 @@ export default function UploadStatement() {
 
       {/* Drop Zone */}
       <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
+        onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
         onClick={() => fileRef.current?.click()}
@@ -248,47 +259,25 @@ export default function UploadStatement() {
             : 'hover:shadow-brutal-lg hover:translate-x-[-2px] hover:translate-y-[-2px]'
           }`}
       >
-        <input
-          ref={fileRef}
-          type="file"
-          accept="application/pdf"
-          onChange={handleFileSelect}
-          className="hidden"
-        />
-
+        <input ref={fileRef} type="file" accept="application/pdf" onChange={handleFileSelect} className="hidden" />
         <div className="flex flex-col items-center justify-center py-12 gap-4">
           <div className="w-16 h-16 bg-surface-container-high border-2 border-on-surface flex items-center justify-center">
-            <svg
-              className="w-8 h-8 text-on-surface-variant"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
+            <svg className="w-8 h-8 text-on-surface-variant" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
               <polyline points="17 8 12 3 7 8" />
               <line x1="12" y1="3" x2="12" y2="15" />
             </svg>
           </div>
-
           {file ? (
             <div className="text-center">
               <p className="text-body-lg font-semibold text-on-surface">{file.name}</p>
-              <p className="text-body-md text-on-surface-variant mt-1">
-                {(file.size / 1024).toFixed(1)} KB
-              </p>
+              <p className="text-body-md text-on-surface-variant mt-1">{(file.size / 1024).toFixed(1)} KB</p>
             </div>
           ) : (
             <div className="text-center">
-              <p className="text-body-lg font-semibold text-on-surface">
-                {t('uploadStatement.dropPDFHere')}
-              </p>
+              <p className="text-body-lg font-semibold text-on-surface">{t('uploadStatement.dropPDFHere')}</p>
               <p className="text-body-md text-on-surface-variant mt-1">
-                {bankType === 'BANK_MUAMALAT'
-                  ? t('uploadStatement.bankMuamalatFormat')
-                  : t('uploadStatement.publicBankFormat')}
+                {bankType === 'BANK_MUAMALAT' ? t('uploadStatement.bankMuamalatFormat') : t('uploadStatement.publicBankFormat')}
               </p>
             </div>
           )}
@@ -296,36 +285,125 @@ export default function UploadStatement() {
       </div>
 
       {error && (
-        <div className="bg-error-container border-2 border-error p-4 text-on-error-container text-body-md">
-          {error}
-        </div>
+        <div className="bg-error-container border-2 border-error p-4 text-on-error-container text-body-md">{error}</div>
       )}
 
       <div className="flex gap-3">
-        <button
-          onClick={handleUpload}
-          disabled={!file || uploading}
-          className={`btn-primary ${(!file || uploading) ? 'opacity-50 cursor-not-allowed' : ''}`}
-        >
+        <button onClick={handleUpload} disabled={!file || uploading} className={`btn-primary ${(!file || uploading) ? 'opacity-50 cursor-not-allowed' : ''}`}>
           {uploading ? t('uploadStatement.processing') : t('uploadStatement.importProcess')}
         </button>
-        {file && (
-          <button onClick={reset} className="btn-secondary">
-            {t('uploadStatement.clear')}
-          </button>
-        )}
+        {file && <button onClick={reset} className="btn-secondary">{t('uploadStatement.clear')}</button>}
       </div>
 
       {uploading && (
         <div className="card">
-          <p className="text-body-lg text-on-surface-variant">
-            {t('uploadStatement.parsingPDF')}
-          </p>
+          <p className="text-body-lg text-on-surface-variant">{t('uploadStatement.parsingPDF')}</p>
           <div className="mt-3 w-full h-2 bg-surface-container-high overflow-hidden">
             <div className="h-full bg-primary animate-pulse w-2/3" />
           </div>
         </div>
       )}
+
+      {/* ── Statements list ── */}
+      {displayStmts.length > 0 && (
+        <div className="card">
+          <div className="flex items-center justify-between mb-4">
+            <p className="text-headline-sm font-headline">{t('uploadStatement.recentlyUploaded')}</p>
+            {recentStatements.filter(s => !(reconStatus.get(s.id) ?? true)).length > 0 && (
+              <span className="text-body-sm text-red-600 font-semibold">
+                {recentStatements.filter(s => !(reconStatus.get(s.id) ?? true)).length} statement(s) need attention
+              </span>
+            )}
+          </div>
+
+          {/* Re-parse result banner */}
+          {reparseResult && (
+            <div className={`mb-4 px-4 py-3 rounded border-2 ${reparseResult.error ? 'bg-red-50 border-red-400' : 'bg-green-50 border-green-400'}`}>
+              {reparseResult.error ? (
+                <p className="text-body-sm text-red-700 font-semibold">❌ {reparseResult.error}</p>
+              ) : (
+                <div>
+                  <p className="text-body-sm font-semibold text-green-800">
+                    ✅ Re-parse complete — {reparseResult.stmt.month_year} ({reparseResult.stmt.bank_name})
+                  </p>
+                  <p className="text-body-sm text-green-700 mt-0.5">
+                    {reparseResult.updated} corrected · {reparseResult.inserted} new · {reparseResult.unchanged} unchanged
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="overflow-x-auto border-2 border-on-surface">
+            <table className="w-full text-left">
+              <thead>
+                <tr className="bg-surface-container">
+                  <th className="px-4 py-2 text-body-sm font-semibold">Status</th>
+                  <th className="px-4 py-2 text-body-sm font-semibold">{t('common.month')}</th>
+                  <th className="px-4 py-2 text-body-sm font-semibold">{t('uploadStatement.bank')}</th>
+                  <th className="px-4 py-2 text-body-sm font-semibold">{t('uploadStatement.transactions')}</th>
+                  <th className="px-4 py-2 text-body-sm font-semibold">{t('common.date')}</th>
+                  <th className="px-4 py-2 text-body-sm font-semibold"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {displayStmts.map((stmt) => {
+                  const isReconciled = reconStatus.get(stmt.id) ?? true;
+                  return (
+                    <tr
+                      key={stmt.id}
+                      className={`border-t border-on-surface ${isReconciled ? 'hover:bg-surface-container-low' : 'bg-red-50 hover:bg-red-100'}`}
+                    >
+                      <td className="px-4 py-2">
+                        {isReconciled ? (
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-green-100 text-green-700 border border-green-300">
+                            ✅ OK
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-red-100 text-red-700 border border-red-400">
+                            ❌ Failed
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-2 text-body-sm font-semibold">{stmt.month_year}</td>
+                      <td className="px-4 py-2 text-body-sm">{stmt.bank_name}</td>
+                      <td className="px-4 py-2 text-body-sm">{stmt.transaction_count || 0}</td>
+                      <td className="px-4 py-2 text-body-sm text-on-surface-variant">
+                        {new Date(stmt.upload_date).toLocaleDateString('en-MY')}
+                      </td>
+                      <td className="px-4 py-2">
+                        <button
+                          onClick={() => setConfirmReparse(stmt)}
+                          disabled={reparsingId === stmt.id}
+                          className={`text-body-xs px-3 py-1 border-2 rounded transition-colors disabled:opacity-50
+                            ${!isReconciled
+                              ? 'border-red-500 text-red-600 hover:bg-red-100'
+                              : 'border-primary text-primary hover:bg-primary-container'
+                            }`}
+                        >
+                          {reparsingId === stmt.id ? 'Re-parsing…' : '↺ Re-parse'}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        isOpen={!!confirmReparse}
+        title="Re-parse Statement"
+        message={`Re-run the parser on "${confirmReparse?.month_year} — ${confirmReparse?.bank_name}"?\n\nThis will:\n• Correct any wrong DEBIT/CREDIT types\n• Add any missed transactions\n• Update merchant names\n\nYour categories and notes are preserved.`}
+        confirmText="Re-parse"
+        isDanger={false}
+        onConfirm={() => handleReparse(confirmReparse)}
+        onCancel={() => setConfirmReparse(null)}
+        loading={reparsingId !== null}
+      />
+
     </div>
   );
 }

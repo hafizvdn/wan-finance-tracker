@@ -34,6 +34,8 @@ import fs from 'fs';
 
 const TX_KEYWORDS = [
   // ─── DIGITAL FUND TRANSFERS & INSTANT PAY ───────────────────────────────────
+  'DUITNOW TRSF CR',   // Explicit credit variant — must be before generic DUITNOW TRSF
+  'DUITNOW TRSF DR',   // Explicit debit variant — must be before generic DUITNOW TRSF
   'DUITNOW TRSF',
   'DUITNOW QR RPP CR',  // Explicit DUITNOW QR RPP CREDIT variant
   'DUITNOW QR RPP DR',  // Explicit DUITNOW QR RPP DEBIT variant
@@ -60,8 +62,10 @@ const TX_KEYWORDS = [
   'CASH WDL',
 
   // ─── CHEQUE & DEPOSIT TRANSACTIONS ──────────────────────────────────────────
+  'DEP-HSE CHEQ',       // House cheque deposit (specific — before generic DEP-)
   'CHQ DEP',            // Cheque deposit/clearing
   'CHQ RET',            // Returned cheque
+  'OC RTN',             // Outward cheque return (unpaid cheque debited back)
   'CHQ PROCESS FEE',
   'CHEQ STAMP',         // Check CHEQ STAMP first (longer pattern)
   'CHEQ',               // Then catch plain CHEQ (CHEQ 327589 etc.)
@@ -88,6 +92,10 @@ const TX_KEYWORDS = [
   'SI',                 // Standing Instruction (recurring fixed-amount schedules)
 
   // ─── FEES, INTEREST & ADJUSTMENTS ──────────────────────────────────────────
+  'DEP-CASH CDT',       // Cash deposit credit — CREDIT
+  'DEP-CASH',           // Cash deposit — CREDIT
+  'HANDLING CHRG',      // Handling charge / bank fee — DEBIT
+  'ANNUAL FEE',         // Card annual fee charge
   'SERVICE CHG',        // Ledger/falling-below-minimum balance fee
   'SVC CHG',            // Service charge (alternate notation)
   'SST DR',             // Service tax/fee
@@ -147,6 +155,8 @@ const NOISE_PATTERNS = [
   /^\d{1,2}\/\d{2}\/\d{4}$/,  // DD/MM/YYYY format
   // Reference lines that look like keywords but aren't (DUITNOW QR QR REF NO:xxx)
   /^DUITNOW QR QR\s+/i,
+  // DUITNOW QR boilerplate description — not a transaction, not a merchant name
+  /^DUITQR MCHT TRANSFER$/i,
   // Summary section
   /^RINGKASAN/i,
   /^SUMMARY/i,
@@ -201,13 +211,18 @@ const P1_DATE_RE =
 
 // Page-1 NO date: "2,706.00105,464.26DUITNOW TRSF DR 572854"
 // Keyword prefixes that appear in this compact format
-const P1_NODATE_KW = 'DUITNOW|RENTAS|IBG|GIRO PYMT|MEPS WDL|ATM|CASH WDL|TSFR FUND|CHQ |CHEQ |DEP-|FPX|TNG|POS|RELOAD';
+const P1_NODATE_KW = 'DUITNOW|RENTAS|IBG|GIRO PYMT|MEPS WDL|ATM|CASH WDL|TSFR FUND|CHQ |CHEQ |DEP-|FPX|TNG|POS|RELOAD|HANDLING CHRG|ANNUAL FEE|SERVICE CHG|SVC CHG|OC RTN|DR-ECP|DR MYDEBIT|MYDEBIT|DIRECT DEBIT|MISC DR|REVERSAL|CONTR|PB DEBIT|E-COMM';
 const P1_NODATE_RE = new RegExp(
   `^(\\d{1,3}(?:,\\d{3})*\\.\\d{2})(\\d{1,3}(?:,\\d{3})*\\.\\d{2})(${P1_NODATE_KW})`
 );
 
 // Date-only line: "15/02"
 const DATE_ONLY_RE = /^(\d{2})\/(\d{2})$/;
+
+// Date-prefixed inline transaction: "14/03 DUITNOW TRSF CR 052526 200.00 37,634.61"
+// Format: DD/MM<space>KEYWORD<space>AMOUNT<space>BALANCE
+const DATE_KW_INLINE_RE =
+  /^(\d{2})\/(\d{2})\s+(.+?)\s+(\d{1,3}(?:,\d{3})*\.\d{2})\s+(\d{1,3}(?:,\d{3})*\.\d{2})$/;
 
 // Standalone single monetary value (carry-forward balance after Balance C/F)
 const BARE_AMT_RE = /^(\d{1,3}(?:,\d{3})*\.\d{2})$/;
@@ -235,44 +250,43 @@ function startsWithKeyword(line) {
  * Otherwise defaults to DEBIT for safety.
  */
 function determineTxType(keyword) {
-  // Check specific prefixes first (highest priority) – DUITNOW QR variants
-  if (/^DUITNOW QR RPP CR/i.test(keyword)) {
-    console.log(`[DEBUG] DUITNOW QR RPP CR detected: "${keyword.substring(0, 50)}" → CREDIT`);
-    return 'CREDIT';
-  }
-  if (/^DUITNOW QR RPP DR/i.test(keyword)) {
-    console.log(`[DEBUG] DUITNOW QR RPP DR detected: "${keyword.substring(0, 50)}" → DEBIT`);
-    return 'DEBIT';
-  }
-  if (/^DUITNOW QR CR/i.test(keyword)) {
-    console.log(`[DEBUG] DUITNOW QR CR detected: "${keyword.substring(0, 50)}" → CREDIT`);
-    return 'CREDIT';
-  }
-  if (/^DUITNOW QR DR/i.test(keyword)) {
-    console.log(`[DEBUG] DUITNOW QR DR detected: "${keyword.substring(0, 50)}" → DEBIT`);
-    return 'DEBIT';
-  }
-  // Deposit types are always credit (funds going IN to account)
-  if (/DEP-ECP|DEP-LOC|ATM DEP|CHQ DEP/i.test(keyword)) return 'CREDIT';
-  // Check for explicit CR/DR suffixes on transfer/interest/debit keywords
-  if (/(?:TSFR FUND|INT|CONTR|FPX)\s+CR/i.test(keyword)) {
-    console.log(`[DEBUG] Transfer/Interest CR detected: "${keyword.substring(0, 50)}" → CREDIT`);
-    return 'CREDIT';
-  }
-  if (/(?:TSFR FUND|INT|CONTR|FPX)\s+DR/i.test(keyword)) {
-    console.log(`[DEBUG] Transfer/Interest DR detected: "${keyword.substring(0, 50)}" → DEBIT`);
-    return 'DEBIT';
-  }
-  // Fall back to checking for generic CR/DR suffix (must be surrounded by word boundaries)
-  if (/\bCR\b/i.test(keyword)) {
-    console.log(`[DEBUG] Generic CR detected: "${keyword.substring(0, 50)}" → CREDIT`);
-    return 'CREDIT';
-  }
-  if (/\bDR\b/i.test(keyword)) {
-    console.log(`[DEBUG] Generic DR detected: "${keyword.substring(0, 50)}" → DEBIT`);
-    return 'DEBIT';
-  }
-  console.log(`[DEBUG] No match, defaulting to DEBIT: "${keyword.substring(0, 50)}"`);
+  // ── Tier 0: Explicit correction markers — (CR) or (DR) anywhere override everything ─
+  if (/\(CR\)/i.test(keyword)) return 'CREDIT';
+  if (/\(DR\)/i.test(keyword)) return 'DEBIT';
+
+  // ── Tier 1: Fully explicit keyword+direction matches (highest priority) ──────
+  if (/^DUITNOW TRSF CR/i.test(keyword))    return 'CREDIT';
+  if (/^DUITNOW TRSF DR/i.test(keyword))    return 'DEBIT';
+  if (/^DUITNOW QR RPP CR/i.test(keyword))  return 'CREDIT';
+  if (/^DUITNOW QR RPP DR/i.test(keyword))  return 'DEBIT';
+  if (/^DUITNOW QR CR/i.test(keyword))      return 'CREDIT';
+  if (/^DUITNOW QR DR/i.test(keyword))      return 'DEBIT';
+
+  // ── Tier 2: Keywords that are always CREDIT regardless of suffix ─────────────
+  if (/^HANDLING CHRG/i.test(keyword))      return 'DEBIT'; // bank fee/charge
+  if (/DEP-ECP|DEP-LOC|DEP-HSE|DEP-CASH|ATM DEP CR|CHQ DEP|CRM DEP/i.test(keyword)) return 'CREDIT';
+  if (/^INT CR\b/i.test(keyword))           return 'CREDIT';
+  if (/^REVERSAL/i.test(keyword))           return 'CREDIT';
+
+  // ── Tier 3: Keywords that are always DEBIT ───────────────────────────────────
+  if (/^OC RTN/i.test(keyword))             return 'DEBIT';
+  if (/^CHQ RET/i.test(keyword))            return 'DEBIT';
+  if (/^ANNUAL FEE/i.test(keyword))         return 'DEBIT';
+  if (/^SERVICE CHG|^SVC CHG|^SST DR|^GST DR|^MISC DR|^STAMP DUTY|^WHT/i.test(keyword)) return 'DEBIT';
+  if (/^CHQ PROCESS FEE/i.test(keyword))    return 'DEBIT';
+  if (/^MEPS WDL|^ATM WDL|^CASH WDL/i.test(keyword)) return 'DEBIT';
+  if (/^DR MYDEBIT|^DR-ECP/i.test(keyword)) return 'DEBIT';
+
+  // ── Tier 4: CR/DR suffix on ambiguous transfer keywords ─────────────────────
+  if (/(?:TSFR FUND|INT|CONTR|FPX|RENTAS|IBG|GIRO)\s+CR\b/i.test(keyword)) return 'CREDIT';
+  if (/(?:TSFR FUND|INT|CONTR|FPX|RENTAS|IBG|GIRO)\s+DR\b/i.test(keyword)) return 'DEBIT';
+
+  // ── Tier 5: Generic CR/DR word boundary scan ─────────────────────────────────
+  if (/\bCR\b/.test(keyword)) return 'CREDIT';
+  if (/\bDR\b/.test(keyword)) return 'DEBIT';
+
+  // ── Default ──────────────────────────────────────────────────────────────────
+  console.log(`[PARSER] No CR/DR found, defaulting DEBIT: "${keyword.substring(0, 60)}"`);
   return 'DEBIT';
 }
 
@@ -315,9 +329,19 @@ function extractMerchant(keyword, descLines) {
 
 /** Extract a reference number from the keyword line */
 function extractRef(keyword) {
-  // Look for a standalone 6+ alphanumeric code after the main keyword
-  const m = keyword.match(/(?:DUITNOW TRSF(?: CR| DR)?|RENTAS(?:\s+TRSF)?|IBG(?:\s+TRSF)?|GIRO PYMT[^\s]*|DEP-(?:ECP|LOC)|TSFR FUND[^\s]*|DR-ECP|FPX|CHQ[^\s]*|CHEQ[^\s]*)\s+([A-Z0-9]{5,})/i);
+  // For DR-ECP and DR MYDEBIT: use the FULL transaction ID (16+ digit code) if present,
+  // since two transactions can share the same short code but have different transaction IDs.
+  // e.g. "DR-ECP 594963 2410091257260208" → use "2410091257260208" as ref
+  const ecp = keyword.match(/^(?:DR-ECP|DR MYDEBIT)\s+\S+\s+(\d{10,})/i);
+  if (ecp) return ecp[1];
+
+  // Primary: known keyword patterns followed by their reference code
+  const m = keyword.match(/(?:DUITNOW TRSF(?: CR| DR)?|RENTAS(?:\s+TRSF)?|IBG(?:\s+TRSF)?|GIRO PYMT[^\s]*|DEP-(?:ECP|LOC|HSE|CASH)[^\s]*|TSFR FUND[^\s]*|DR-ECP|DR MYDEBIT|MYDEBIT|FPX|CHQ[^\s]*|CHEQ[^\s]*|OC RTN)\s+([A-Z0-9]{5,})/i);
   if (m) return m[1];
+  // Prefer a pure numeric code (actual reference) over a word-like code (keyword fragment)
+  const numRef = keyword.match(/\b(\d{5,8})\b/);
+  if (numRef) return numRef[1];
+  // Last resort: any 6+ alphanumeric token
   const fallback = keyword.match(/\b([A-Z0-9]{6,})\b/);
   return fallback ? fallback[1] : '';
 }
@@ -345,6 +369,8 @@ function isBlobReference(line) {
     /^BAYARAN PO\d/i.test(line) ||
     /^CHQB /i.test(line) ||               // cheque batch
     /^QT \d/i.test(line) ||               // quotation ref
+    /^QR REF NO:/i.test(line) ||          // DUITNOW QR internal reference line
+    /^MYCN\d/i.test(line) ||             // Malaysian bank internal reference (MYCN + digits)
     /^240\d{9,}/.test(line) ||            // EPF date-based ref
     /^NO DEFINE$/i.test(line) ||
     /^Balance\s+(?:B\/F|C\/F)/i.test(line)
@@ -512,6 +538,20 @@ export async function parseStatementPDF(filePath) {
       }
     }
 
+    // Date-prefixed inline: "14/03 DUITNOW TRSF CR 052526 200.00 37,634.61"
+    const dki = line.match(DATE_KW_INLINE_RE);
+    if (dki && startsWithKeyword(dki[3].trim())) {
+      const txMonth = parseInt(dki[2], 10);
+      workLines.push({ type: 'date', day: parseInt(dki[1], 10), month: txMonth });
+      workLines.push({
+        type: 'amounts',
+        amount: parseFloat(dki[4].replace(/,/g, '')),
+        balance: parseFloat(dki[5].replace(/,/g, '')),
+      });
+      workLines.push({ type: 'keyword', raw: dki[3].trim() });
+      continue;
+    }
+
     // Date-only: "15/02"
     const dom = line.match(DATE_ONLY_RE);
     if (dom) {
@@ -532,6 +572,13 @@ export async function parseStatementPDF(filePath) {
 
     // Known transaction keyword
     if (startsWithKeyword(line)) {
+      // ADV followed by a long blob reference is a description line, not a new ADV transaction
+      // e.g. "ADV 20250313PBBEMYKL010ORM22322015" inside a transfer's description
+      if (line.startsWith('ADV ') && isBlobReference(line.substring(4).trim())) {
+        workLines.push({ type: 'desc', raw: line });
+        continue;
+      }
+
       // Detect "KEYWORD ... AMOUNT BALANCE" on same line (space-separated amounts at end)
       // e.g. "GIRO PYMT-ATM/EFT 704627 1,000.00 13,176.16"
       const kwAmtMatch = line.match(/^(.+?)\s+(\d{1,3}(?:,\d{3})*\.\d{2})\s+(\d{1,3}(?:,\d{3})*\.\d{2})$/);
@@ -571,13 +618,14 @@ export async function parseStatementPDF(filePath) {
     flushedCount++;
     flushReasons[reason] = (flushReasons[reason] || 0) + 1;
 
-    const { keyword, amount, balance, descLines, date } = currentTx;
+    const { keyword, amount, balance, descLines, date, qrRefNo } = currentTx;
 
     // Validate before saving
     if (keyword && amount != null && date) {
       const txType = determineTxType(keyword);
       const merchantName = extractMerchant(keyword, descLines);
-      const refNo = extractRef(keyword);
+      // QR transactions: prefer the QR REF NO extracted from description (unique per transaction)
+      const refNo = qrRefNo || extractRef(keyword);
       const yyyy = String(date.year);
       const mm = String(date.month).padStart(2, '0');
       const dd = String(date.day).padStart(2, '0');
@@ -677,11 +725,8 @@ export async function parseStatementPDF(filePath) {
       if (isBeforeAmt) {
         // Amount will come on the NEXT amounts line
         currentTx = {
-          keyword: kw,
-          amount: null,
-          balance: null,
-          descLines: [],
-          date: currentDate,
+          keyword: kw, amount: null, balance: null,
+          descLines: [], date: currentDate, qrRefNo: null,
         };
       } else {
         // Amounts should already be in pendingAmounts
@@ -689,8 +734,7 @@ export async function parseStatementPDF(filePath) {
           keyword: kw,
           amount: pendingAmounts ? pendingAmounts.amount : null,
           balance: pendingAmounts ? pendingAmounts.balance : null,
-          descLines: [],
-          date: currentDate,
+          descLines: [], date: currentDate, qrRefNo: null,
         };
         pendingAmounts = null;
       }
@@ -699,8 +743,14 @@ export async function parseStatementPDF(filePath) {
 
     // ── DESCRIPTION ───────────────────────────────────────────────────────
     if (wl.type === 'desc') {
-      if (currentTx && !isBlobReference(wl.raw)) {
-        currentTx.descLines.push(wl.raw);
+      if (currentTx) {
+        // Capture QR reference number before blob filtering
+        const qrMatch = wl.raw.match(/^QR REF NO:(\d+)/i);
+        if (qrMatch) currentTx.qrRefNo = qrMatch[1];
+
+        if (!isBlobReference(wl.raw)) {
+          currentTx.descLines.push(wl.raw);
+        }
       }
       continue;
     }

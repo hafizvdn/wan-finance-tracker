@@ -106,4 +106,62 @@ router.get('/validate', (req, res) => {
   }
 });
 
+// GET /api/reconciliation/status-all
+// Returns full reconciliation details for every statement in one call
+router.get('/status-all', (req, res) => {
+  try {
+    const db = getDb();
+    const statements = db.prepare('SELECT * FROM statements ORDER BY month_year DESC, created_at DESC').all();
+
+    const results = statements.map((stmt) => {
+      const active = db.prepare(
+        'SELECT transaction_type, amount FROM transactions WHERE statement_id = ? AND is_archived = 0'
+      ).all(stmt.id);
+
+      const credits = active.filter((t) => t.transaction_type === 'CREDIT');
+      const debits  = active.filter((t) => t.transaction_type === 'DEBIT');
+
+      const sysCredits = Math.round(credits.reduce((s, t) => s + t.amount, 0) * 100) / 100;
+      const sysDebits  = Math.round(debits.reduce((s, t) => s + t.amount, 0) * 100) / 100;
+      const sysCreditCount = credits.length;
+      const sysDebitCount  = debits.length;
+      const sysCount = active.length;
+
+      const bankCredits = stmt.total_deposits    || 0;
+      const bankDebits  = stmt.total_withdrawals || 0;
+      const bankCreditCount = stmt.credit_count  || credits.length;
+      const bankDebitCount  = stmt.debit_count   || debits.length;
+      const bankCount = bankCreditCount + bankDebitCount;
+
+      const creditsMatch = Math.abs(bankCredits - sysCredits) < 0.01;
+      const debitsMatch  = Math.abs(bankDebits  - sysDebits)  < 0.01;
+      const countMatch   = bankCount === sysCount;
+      const is_reconciled = creditsMatch && debitsMatch && countMatch;
+
+      return {
+        id: stmt.id,
+        month_year: stmt.month_year,
+        bank_name: stmt.bank_name,
+        upload_date: stmt.upload_date,
+        file_name: stmt.file_name,
+        is_reconciled,
+        bank: { credits: bankCredits, debits: bankDebits, credit_count: bankCreditCount, debit_count: bankDebitCount, total: bankCount },
+        system: { credits: sysCredits, debits: sysDebits, credit_count: sysCreditCount, debit_count: sysDebitCount, total: sysCount },
+        diff: {
+          credits_match: creditsMatch,
+          debits_match: debitsMatch,
+          count_match: countMatch,
+          credit_diff: Math.round((bankCredits - sysCredits) * 100) / 100,
+          debit_diff:  Math.round((bankDebits  - sysDebits)  * 100) / 100,
+          count_diff:  bankCount - sysCount,
+        },
+      };
+    });
+
+    res.json({ success: true, data: results });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 export default router;

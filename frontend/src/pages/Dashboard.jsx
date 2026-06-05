@@ -13,20 +13,20 @@ const CHART_COLORS = [
 
 export default function Dashboard() {
   const { t } = useTranslation();
-  const { selectedMonth, refreshKey } = useAppContext();
+  const { selectedMonth, selectedYear, refreshKey } = useAppContext();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
 
   useEffect(() => {
     setLoading(true);
-    getDashboard(selectedMonth)
+    getDashboard(selectedMonth, !selectedMonth ? selectedYear : undefined)
       .then((res) => {
         if (res.success) setData(res.data);
       })
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, [selectedMonth, refreshKey]);
+  }, [selectedMonth, selectedYear, refreshKey]);
 
   if (loading) {
     return (

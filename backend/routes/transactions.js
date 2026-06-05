@@ -10,6 +10,7 @@ router.get('/', (req, res, next) => {
     const {
       statement_id,
       month_year,
+      year,
       category_id,
       status,
       search,
@@ -37,6 +38,9 @@ router.get('/', (req, res, next) => {
     if (month_year) {
       where.push("strftime('%Y-%m', t.transaction_date) = ?");
       params.push(month_year);
+    } else if (year) {
+      where.push("strftime('%Y', t.transaction_date) = ?");
+      params.push(year);
     }
 
     if (category_id) {
@@ -136,7 +140,7 @@ router.get('/:id', (req, res, next) => {
 router.put('/:id', (req, res, next) => {
   try {
     const db = getDb();
-    const { category_id, notes, status } = req.body;
+    const { category_id, notes, status, transaction_type } = req.body;
 
     const tx = db.prepare('SELECT * FROM transactions WHERE id = ?').get(req.params.id);
     if (!tx) {
@@ -146,6 +150,9 @@ router.put('/:id', (req, res, next) => {
     const newCategoryId = category_id !== undefined ? category_id : tx.category_id;
     const newNotes = notes !== undefined ? notes : tx.notes;
     let newStatus = status || tx.status;
+    const newType = (transaction_type === 'DEBIT' || transaction_type === 'CREDIT')
+      ? transaction_type
+      : tx.transaction_type;
 
     // Auto-set status based on categorization
     if (category_id !== undefined && category_id !== null) {
@@ -154,9 +161,9 @@ router.put('/:id', (req, res, next) => {
 
     db.prepare(`
       UPDATE transactions
-      SET category_id = ?, notes = ?, status = ?, updated_at = CURRENT_TIMESTAMP
+      SET category_id = ?, notes = ?, status = ?, transaction_type = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
-    `).run(newCategoryId, newNotes, newStatus, req.params.id);
+    `).run(newCategoryId, newNotes, newStatus, newType, req.params.id);
 
     const updated = db.prepare(`
       SELECT t.*, c.category_name, c.color_code

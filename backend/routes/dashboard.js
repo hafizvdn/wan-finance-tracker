@@ -7,7 +7,7 @@ const router = Router();
 router.get('/', (req, res, next) => {
   try {
     const db = getDb();
-    const { month_year } = req.query;
+    const { month_year, year } = req.query;
 
     let dateFilter = '';
     let params = [];
@@ -15,7 +15,16 @@ router.get('/', (req, res, next) => {
     if (month_year) {
       dateFilter = "WHERE strftime('%Y-%m', t.transaction_date) = ?";
       params = [month_year];
+    } else if (year) {
+      dateFilter = "WHERE strftime('%Y', t.transaction_date) = ?";
+      params = [year];
     }
+
+    const catJoinFilter = month_year
+      ? "AND strftime('%Y-%m', t.transaction_date) = ?"
+      : year
+      ? "AND strftime('%Y', t.transaction_date) = ?"
+      : '';
 
     // Summary totals
     const totals = db.prepare(`
@@ -37,8 +46,7 @@ router.get('/', (req, res, next) => {
         COALESCE(SUM(t.amount), 0) as total_amount,
         COUNT(t.id) as count
       FROM categories c
-      LEFT JOIN transactions t ON t.category_id = c.id
-        ${month_year ? "AND strftime('%Y-%m', t.transaction_date) = ?" : ''}
+      LEFT JOIN transactions t ON t.category_id = c.id ${catJoinFilter}
       WHERE c.is_active = 1
       GROUP BY c.id
       HAVING total_amount > 0
@@ -70,7 +78,7 @@ router.get('/', (req, res, next) => {
       FROM transactions t
       JOIN categories c ON t.category_id = c.id
       WHERE c.is_staff_related = 1
-      ${month_year ? "AND strftime('%Y-%m', t.transaction_date) = ?" : ''}
+      ${catJoinFilter}
     `).get(...params);
 
     res.json({

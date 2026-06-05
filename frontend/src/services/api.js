@@ -111,8 +111,10 @@ export async function deleteCategoryRule(id) {
 }
 
 // --- Dashboard ---
-export async function getDashboard(monthYear) {
-  const params = monthYear ? { month_year: monthYear } : {};
+export async function getDashboard(monthYear, year) {
+  const params = {};
+  if (monthYear) params.month_year = monthYear;
+  else if (year) params.year = year;
   const res = await api.get('/dashboard', { params });
   return res.data;
 }
@@ -333,12 +335,14 @@ export const statementsAPI = {
   getAll: (params) => api.get('/statements', { params }),
   getById: (id) => api.get(`/statements/${id}`),
   delete: (id) => api.delete(`/statements/${id}`),
+  reparse: (id) => api.post(`/statements/${id}/reparse`),
 };
 
 // ===== RECONCILIATION API OBJECT =====
 export const reconciliationAPI = {
   validate: (statementId) => api.get('/reconciliation/validate', { params: { statement_id: statementId } }),
   getStatements: (params) => api.get('/reconciliation/statements', { params }),
+  getStatusAll: () => api.get('/reconciliation/status-all'),
 };
 
 export default api;

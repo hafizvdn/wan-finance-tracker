@@ -147,12 +147,15 @@ router.post('/upload', upload.single('file'), async (req, res, next) => {
       });
     }
 
+    const storedFileName = req.file.filename; // e.g. "1234567890_statement.pdf"
+
     const stmtResult = db.prepare(`
-      INSERT INTO statements (file_name, month_year, bank_name, account_number, account_holder,
+      INSERT INTO statements (file_name, stored_file_name, month_year, bank_name, account_number, account_holder,
         opening_balance, closing_balance, total_withdrawals, total_deposits, file_hash, status)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PROCESSED')
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PROCESSED')
     `).run(
       fileName,
+      storedFileName,
       monthYear,
       parsed.bankName,
       parsed.accountNumber || '',
@@ -284,6 +287,133 @@ router.post('/upload', upload.single('file'), async (req, res, next) => {
   }
 });
 
+// POST /api/statements/:id/reparse
+// Re-runs the parser on the stored PDF. Preserves category/notes on existing transactions.
+// Updates: transaction_type, merchant_name, description, reference_no (parser improvements).
+// Inserts new transactions that were previously missed.
+router.post('/:id/reparse', async (req, res, next) => {
+  try {
+    const db = getDb();
+    const stmt = db.prepare('SELECT * FROM statements WHERE id = ?').get(req.params.id);
+    if (!stmt) return res.status(404).json({ success: false, error: 'Statement not found' });
+
+    // Locate the stored PDF
+    let filePath = null;
+    if (stmt.stored_file_name) {
+      filePath = path.join(uploadsDir, stmt.stored_file_name);
+    } else {
+      const files = fs.readdirSync(uploadsDir);
+      const match = files.find((f) => f.endsWith(`_${stmt.file_name}`));
+      if (match) filePath = path.join(uploadsDir, match);
+    }
+    if (!filePath || !fs.existsSync(filePath)) {
+      return res.status(404).json({ success: false, error: 'Original PDF file not found on disk. Cannot re-parse.' });
+    }
+
+    // Re-run parser
+    let parsed;
+    if (stmt.bank_name === 'Bank Muamalat') {
+      parsed = await parseMuamalat(filePath);
+    } else {
+      parsed = await parsePublicBank(filePath);
+    }
+
+    // Build lookup of existing transactions keyed by date+amount+balance_after
+    const existing = db.prepare('SELECT * FROM transactions WHERE statement_id = ?').all(stmt.id);
+    const byBalance = new Map();
+    const byRef     = new Map();
+    for (const tx of existing) {
+      if (tx.balance_after != null) {
+        byBalance.set(`${tx.transaction_date}|${tx.amount}|${tx.balance_after}`, tx);
+      }
+      if (tx.reference_no) {
+        byRef.set(`${tx.transaction_date}|${tx.amount}|${tx.reference_no}`, tx);
+      }
+    }
+
+    let updated = 0, inserted = 0, unchanged = 0;
+
+    const doReparse = db.transaction(() => {
+      for (const newTx of parsed.transactions) {
+        // Try to match existing transaction
+        const balKey = `${newTx.transaction_date}|${newTx.amount}|${newTx.balance_after}`;
+        const refKey  = `${newTx.transaction_date}|${newTx.amount}|${newTx.reference_no}`;
+        const match   = byBalance.get(balKey) || byRef.get(refKey);
+
+        if (match) {
+          // Matched — update parser-derived fields, preserve user fields (category, notes, status)
+          const typeChanged     = match.transaction_type !== newTx.transaction_type;
+          const merchantChanged = match.merchant_name    !== newTx.merchant_name;
+          const refChanged      = match.reference_no     !== (newTx.reference_no || null);
+
+          if (typeChanged || merchantChanged || refChanged) {
+            db.prepare(`
+              UPDATE transactions
+              SET transaction_type = ?, merchant_name = ?, description = ?, reference_no = ?,
+                  updated_at = CURRENT_TIMESTAMP
+              WHERE id = ?
+            `).run(
+              newTx.transaction_type,
+              newTx.merchant_name,
+              newTx.description || match.description,
+              newTx.reference_no || null,
+              match.id
+            );
+            updated++;
+          } else {
+            unchanged++;
+          }
+          // Mark as matched so we don't double-process
+          byBalance.delete(balKey);
+          byRef.delete(refKey);
+        } else {
+          // New transaction missed by previous parse — insert it
+          db.prepare(`
+            INSERT INTO transactions
+              (statement_id, transaction_date, merchant_name, description, transaction_type,
+               amount, balance_after, reference_no, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'UNCATEGORIZED')
+          `).run(
+            stmt.id,
+            newTx.transaction_date,
+            newTx.merchant_name,
+            newTx.description || '',
+            newTx.transaction_type,
+            newTx.amount,
+            newTx.balance_after ?? null,
+            newTx.reference_no || null
+          );
+          inserted++;
+        }
+      }
+    });
+
+    doReparse();
+
+    // Refresh statement totals
+    const allActive = db.prepare(
+      'SELECT transaction_type, amount FROM transactions WHERE statement_id = ? AND is_archived = 0'
+    ).all(stmt.id);
+    const credits = allActive.filter((t) => t.transaction_type === 'CREDIT');
+    const debits  = allActive.filter((t) => t.transaction_type === 'DEBIT');
+    db.prepare(`
+      UPDATE statements
+      SET credit_count = ?, debit_count = ?, total_deposits = ?, total_withdrawals = ?,
+          updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(
+      credits.length, debits.length,
+      Math.round(credits.reduce((s, t) => s + t.amount, 0) * 100) / 100,
+      Math.round(debits.reduce((s, t) => s + t.amount, 0) * 100) / 100,
+      stmt.id
+    );
+
+    res.json({ success: true, data: { updated, inserted, unchanged, total: parsed.transactions.length } });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ✅ REST OF ROUTES UNCHANGED
 router.get('/', (req, res, next) => {
   try {
@@ -317,6 +447,36 @@ router.get('/:id', (req, res, next) => {
     }
 
     res.json({ success: true, data: statement });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/statements/:id/pdf  — serve the original uploaded PDF
+router.get('/:id/pdf', (req, res, next) => {
+  try {
+    const db = getDb();
+    const stmt = db.prepare('SELECT file_name, stored_file_name FROM statements WHERE id = ?').get(req.params.id);
+    if (!stmt) return res.status(404).json({ success: false, error: 'Statement not found' });
+
+    // Prefer stored_file_name (new uploads); fall back to scanning directory for legacy uploads
+    let filePath = null;
+    if (stmt.stored_file_name) {
+      filePath = path.join(uploadsDir, stmt.stored_file_name);
+    } else {
+      // Legacy: scan uploads dir for a file ending with _<file_name>
+      const files = fs.readdirSync(uploadsDir);
+      const match = files.find((f) => f.endsWith(`_${stmt.file_name}`));
+      if (match) filePath = path.join(uploadsDir, match);
+    }
+
+    if (!filePath || !fs.existsSync(filePath)) {
+      return res.status(404).json({ success: false, error: 'PDF file not found on disk' });
+    }
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${stmt.file_name}"`);
+    fs.createReadStream(filePath).pipe(res);
   } catch (err) {
     next(err);
   }

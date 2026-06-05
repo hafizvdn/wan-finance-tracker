@@ -5,6 +5,7 @@ import UploadStatement from './pages/UploadStatement';
 import TransactionsList from './pages/TransactionsList';
 import Reports from './pages/Reports';
 import ReconciliationPage from './pages/ReconciliationPage';
+import ComparePage from './pages/ComparePage';
 import PayrollDashboard from './pages/PayrollDashboard';
 import PayrollBreakdown from './pages/PayrollBreakdown';
 import StaffDirectory from './pages/StaffDirectory';
@@ -12,7 +13,6 @@ import StaffProfile from './pages/StaffProfile';
 import AttendancePage from './pages/AttendancePage';
 import SettingsPage from './pages/SettingsPage';
 import LanguageToggle from './components/LanguageToggle';
-import MonthPicker from './components/MonthPicker';
 import { getDashboard, reconciliationAPI } from './services/api';
 
 export const AppContext = createContext();
@@ -29,6 +29,7 @@ function Sidebar({ collapsed, onToggle }) {
     { to: '/upload', label: 'Upload Statement', icon: UploadIcon },
     { to: '/transactions', label: 'Transactions', icon: ListIcon },
     { to: '/reconciliation', label: 'Reconciliation', icon: ScaleIcon },
+    { to: '/compare', label: 'Compare', icon: CompareIcon },
     { to: '/reports', label: 'Reports', icon: ReportIcon },
     { divider: true },
     { label: 'Payroll', icon: PayrollIcon, section: true },
@@ -119,6 +120,7 @@ function AppShell() {
   const [collapsed, setCollapsed] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState('');
   const [availableMonths, setAvailableMonths] = useState([]);
+  const [selectedYear, setSelectedYear] = useState('');
   const [selectedStatement, setSelectedStatement] = useState('');
   const [availableStatements, setAvailableStatements] = useState([]);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -142,13 +144,28 @@ function AppShell() {
     }).catch(() => { });
   }, [refreshKey]);
 
+  // Derive unique years from available months, sorted newest first
+  const availableYears = [...new Set(availableMonths.map((m) => m.slice(0, 4)))].sort((a, b) => b.localeCompare(a));
+
+  // Months filtered by selected year
+  const filteredMonths = selectedYear
+    ? availableMonths.filter((m) => m.startsWith(selectedYear))
+    : availableMonths;
+
+  const handleYearChange = (year) => {
+    setSelectedYear(year);
+    setSelectedStatement('');
+    // Selecting a year defaults to "all months in that year" (month = '')
+    setSelectedMonth('');
+  };
+
   const handleStatementChange = (statementId) => {
     setSelectedStatement(statementId);
-    // Auto-update month to match statement's month
     if (statementId) {
       const stmt = availableStatements.find(s => s.id.toString() === statementId.toString());
       if (stmt && stmt.month_year) {
         setSelectedMonth(stmt.month_year);
+        setSelectedYear(stmt.month_year.slice(0, 4));
       }
     }
   };
@@ -156,7 +173,9 @@ function AppShell() {
   const contextValue = {
     selectedMonth,
     setSelectedMonth,
-    availableMonths,
+    selectedYear,
+    setSelectedYear: handleYearChange,
+    availableMonths: filteredMonths,
     setAvailableMonths,
     selectedStatement,
     setSelectedStatement: handleStatementChange,
@@ -184,26 +203,37 @@ function AppShell() {
             </div>
 
             <div className="flex items-center gap-3">
-              {availableStatements.length > 0 && (
-                <select
-                  value={selectedStatement}
-                  onChange={(e) => handleStatementChange(e.target.value)}
-                  className="px-3 py-2 border-2 border-outline rounded bg-surface text-on-surface text-body-sm focus:border-primary focus:outline-none"
-                >
-                  <option value="">All Statements</option>
-                  {availableStatements.map((stmt) => (
-                    <option key={stmt.id} value={stmt.id}>
-                      {stmt.month_year} - {stmt.bank_name}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {availableMonths.length > 0 && (
-                <MonthPicker
-                  value={selectedMonth}
-                  onChange={setSelectedMonth}
-                  availableMonths={availableMonths}
-                />
+              {/* Period filter: Year → Month (hierarchical, one visual unit) */}
+              {availableYears.length > 0 && (
+                <div className="flex items-center border-2 border-outline rounded overflow-hidden bg-surface">
+                  {/* Year */}
+                  <select
+                    value={selectedYear}
+                    onChange={(e) => handleYearChange(e.target.value)}
+                    className="px-3 py-2 bg-surface text-on-surface text-body-sm border-r-2 border-outline focus:outline-none focus:bg-primary-container/20 cursor-pointer"
+                  >
+                    <option value="">All Years</option>
+                    {availableYears.map((y) => (
+                      <option key={y} value={y}>{y}</option>
+                    ))}
+                  </select>
+
+                  {/* Month — only shown when a year is selected */}
+                  {selectedYear && filteredMonths.length > 0 && (
+                    <select
+                      value={selectedMonth}
+                      onChange={(e) => setSelectedMonth(e.target.value)}
+                      className="px-3 py-2 bg-surface text-on-surface text-body-sm focus:outline-none focus:bg-primary-container/20 cursor-pointer"
+                    >
+                      <option value="">All {selectedYear}</option>
+                      {filteredMonths.map((m) => {
+                        const [, mon] = m.split('-');
+                        const names = ['','Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+                        return <option key={m} value={m}>{names[parseInt(mon)]}</option>;
+                      })}
+                    </select>
+                  )}
+                </div>
               )}
               <LanguageToggle />
             </div>
@@ -216,6 +246,7 @@ function AppShell() {
               <Route path="/upload" element={<UploadStatement />} />
               <Route path="/transactions" element={<TransactionsList />} />
               <Route path="/reconciliation" element={<ReconciliationPage />} />
+              <Route path="/compare" element={<ComparePage />} />
               <Route path="/reports" element={<Reports />} />
               <Route path="/payroll" element={<PayrollDashboard />} />
               <Route path="/payroll/:month" element={<PayrollBreakdown />} />
@@ -344,6 +375,17 @@ function SettingsIcon({ className }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <circle cx="12" cy="12" r="3" /><path d="M12 1v6m0 6v6M4.22 4.22l4.24 4.24m3.08 3.08l4.24 4.24M1 12h6m6 0h6M4.22 19.78l4.24-4.24m3.08-3.08l4.24-4.24" />
+    </svg>
+  );
+}
+
+function CompareIcon({ className }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="3" width="9" height="18" rx="1" />
+      <rect x="13" y="3" width="9" height="18" rx="1" />
+      <line x1="7" y1="8" x2="7" y2="16" />
+      <line x1="17" y1="8" x2="17" y2="16" />
     </svg>
   );
 }

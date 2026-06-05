@@ -1,245 +1,252 @@
 import React, { useState, useEffect } from 'react';
-import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { reconciliationAPI } from '../services/api';
 
+const fmt = (v) => `RM ${parseFloat(v || 0).toFixed(2)}`;
+const fmtDate = (d) => d ? new Date(d).toLocaleDateString('en-MY', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+
 export default function ReconciliationPage() {
-  const { t } = useTranslation();
-  const [statements, setStatements] = useState([]);
-  const [selectedStatement, setSelectedStatement] = useState(null);
-  const [validationData, setValidationData] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const navigate = useNavigate();
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [expanded, setExpanded] = useState(new Set());
 
   useEffect(() => {
-    fetchStatements();
+    reconciliationAPI.getStatusAll()
+      .then((res) => {
+        if (res.data?.success) {
+          const sorted = [...res.data.data].sort((a, b) => {
+            if (a.is_reconciled !== b.is_reconciled) return a.is_reconciled ? 1 : -1;
+            return b.month_year.localeCompare(a.month_year);
+          });
+          setData(sorted);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
   }, []);
 
-  async function fetchStatements() {
-    try {
-      const res = await reconciliationAPI.getStatements();
-      if (res.data && res.data.success) {
-        setStatements(res.data.data);
-      }
-    } catch (err) {
-      console.error('Failed to fetch statements:', err);
-    }
+  function toggleExpand(id) {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
   }
 
-  async function handleSelectStatement(statementId) {
-    setSelectedStatement(statementId);
-    setLoading(true);
-    try {
-      const res = await reconciliationAPI.validate(statementId);
-      if (res.data && res.data.success) {
-        setValidationData(res.data);
-      }
-    } catch (err) {
-      console.error('Failed to validate:', err);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  if (!selectedStatement || !validationData) {
-    return (
-      <div className="max-w-4xl mx-auto space-y-6">
-        <div>
-          <h2 className="text-headline-md font-headline">{t('reconciliation.title')}</h2>
-          <p className="text-body-lg text-on-surface-variant mt-1">
-            {t('reconciliation.subtitle')}
-          </p>
-        </div>
-
-        <div className="card">
-          <label className="block text-body-lg font-semibold text-on-surface mb-2">
-            {t('reconciliation.selectStatement')}
-          </label>
-          <select
-            onChange={(e) => handleSelectStatement(e.target.value)}
-            value=""
-            className="w-full px-4 py-2 border-2 border-outline rounded bg-surface text-on-surface text-body-md focus:border-primary focus:outline-none"
-          >
-            <option value="">{t('reconciliation.chooseStatement')}</option>
-            {statements.map((stmt) => (
-              <option key={stmt.id} value={stmt.id}>
-                {stmt.month_year} - {stmt.bank_name} ({stmt.transaction_count} transactions)
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {statements.length === 0 && (
-          <div className="card bg-surface-container-low p-6 text-center">
-            <p className="text-on-surface-variant">{t('reconciliation.noStatementsAvailable')}</p>
-          </div>
-        )}
-      </div>
-    );
-  }
+  const passed = data.filter((s) => s.is_reconciled).length;
+  const failed = data.length - passed;
 
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <p className="text-on-surface-variant text-body-lg">{t('reconciliation.validating')}</p>
+        <p className="text-on-surface-variant text-body-lg">Loading reconciliation data…</p>
       </div>
     );
   }
 
-  const { statement, bank_summary, system_summary, validation } = validationData;
-  const isReconciled = validation.is_reconciled;
-
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="space-y-6 max-w-5xl mx-auto">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-headline-md font-headline">{t('reconciliation.title')}</h2>
-          <p className="text-body-lg text-on-surface-variant mt-1">
-            {statement.month_year} - {statement.bank_name}
-          </p>
-        </div>
-        <button
-          onClick={() => setSelectedStatement(null)}
-          className="px-4 py-2 border-2 border-outline rounded text-on-surface hover:bg-surface-container-low"
-        >
-          {t('reconciliation.changeStatement')}
-        </button>
+      <div>
+        <h2 className="text-headline-md font-headline">Reconciliation</h2>
+        <p className="text-body-lg text-on-surface-variant mt-1">
+          Bank statement totals vs system-imported totals for every statement
+        </p>
       </div>
 
-      {/* Status Card */}
-      <div
-        className={`card border-2 p-6 ${
-          isReconciled ? 'bg-[#c8e6c9] border-[#4CAF50]' : 'bg-[#ffdad6] border-[#F44336]'
-        }`}
-      >
-        <div className="flex items-center gap-4">
-          <div className="text-4xl">
-            {isReconciled ? '✅' : '❌'}
-          </div>
-          <div className="flex-1">
-            <h3 className="text-headline-md font-headline text-on-surface">
-              {isReconciled ? t('reconciliation.fullyReconciled') : t('reconciliation.reconciliationFailed')}
-            </h3>
-            <p className="text-body-lg text-on-surface mt-1">
-              {isReconciled
-                ? t('reconciliation.successMessage')
-                : t('reconciliation.failureMessage')}
-            </p>
-          </div>
+      {/* Overall summary */}
+      <div className="grid grid-cols-3 gap-4">
+        <div className="card py-4 text-center">
+          <p className="text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider">Total Statements</p>
+          <p className="text-headline-md font-mono font-bold mt-1">{data.length}</p>
+        </div>
+        <div className="card py-4 text-center border-2 border-green-400 bg-green-50">
+          <p className="text-[11px] font-semibold text-green-700 uppercase tracking-wider">Reconciled</p>
+          <p className="text-headline-md font-mono font-bold mt-1 text-green-600">{passed}</p>
+        </div>
+        <div className={`card py-4 text-center border-2 ${failed > 0 ? 'border-red-400 bg-red-50' : 'border-outline'}`}>
+          <p className={`text-[11px] font-semibold uppercase tracking-wider ${failed > 0 ? 'text-red-700' : 'text-on-surface-variant'}`}>Failed</p>
+          <p className={`text-headline-md font-mono font-bold mt-1 ${failed > 0 ? 'text-red-600' : 'text-on-surface'}`}>{failed}</p>
         </div>
       </div>
 
-      {/* Comparison Table */}
-      <div className="card">
-        <h3 className="text-headline-sm font-headline mb-4">{t('reconciliation.importValidation')}</h3>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-body-sm">
-            <thead>
-              <tr>
-                <th className="px-4 py-2 font-semibold bg-surface-container-low border-b-2 border-outline">{t('reconciliation.metric')}</th>
-                <th className="px-4 py-2 font-semibold bg-surface-container-low border-b-2 border-outline text-right">{t('reconciliation.bankStatement')}</th>
-                <th className="px-4 py-2 font-semibold bg-surface-container-low border-b-2 border-outline text-right">{t('reconciliation.systemImport')}</th>
-                <th className="px-4 py-2 font-semibold bg-surface-container-low border-b-2 border-outline text-center">{t('reconciliation.status')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr className={validation.credits_match ? 'bg-[#f0f9ff]' : 'bg-[#fff3e0]'}>
-                <td className="px-4 py-3 font-semibold">{t('reconciliation.totalCredits')}</td>
-                <td className="px-4 py-3 text-right font-mono">RM {bank_summary.total_credits.toFixed(2)}</td>
-                <td className="px-4 py-3 text-right font-mono">RM {system_summary.total_credits.toFixed(2)}</td>
-                <td className="px-4 py-3 text-center">
-                  {validation.credits_match ? '✅' : '❌'}
-                </td>
-              </tr>
-              <tr className={validation.debits_match ? 'bg-[#f0f9ff]' : 'bg-[#fff3e0]'}>
-                <td className="px-4 py-3 font-semibold">{t('reconciliation.totalDebits')}</td>
-                <td className="px-4 py-3 text-right font-mono">RM {bank_summary.total_debits.toFixed(2)}</td>
-                <td className="px-4 py-3 text-right font-mono">RM {system_summary.total_debits.toFixed(2)}</td>
-                <td className="px-4 py-3 text-center">
-                  {validation.debits_match ? '✅' : '❌'}
-                </td>
-              </tr>
-              <tr className={validation.count_match ? 'bg-[#f0f9ff]' : 'bg-[#fff3e0]'}>
-                <td className="px-4 py-3 font-semibold">{t('reconciliation.totalTransactions')}</td>
-                <td className="px-4 py-3 text-right font-mono">{bank_summary.total_transactions}</td>
-                <td className="px-4 py-3 text-right font-mono">{system_summary.total_transactions}</td>
-                <td className="px-4 py-3 text-center">
-                  {validation.count_match ? '✅' : '❌'}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Details */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <DetailCard
-          label={t('reconciliation.creditCount')}
-          bank={bank_summary.credit_count}
-          system={system_summary.credit_count}
-          match={bank_summary.credit_count === system_summary.credit_count}
-        />
-        <DetailCard
-          label={t('reconciliation.debitCount')}
-          bank={bank_summary.debit_count}
-          system={system_summary.debit_count}
-          match={bank_summary.debit_count === system_summary.debit_count}
-        />
-        <DetailCard
-          label={t('reconciliation.uploadDate')}
-          bank={new Date(statement.upload_date).toLocaleDateString()}
-          system={new Date(statement.upload_date).toLocaleDateString()}
-          match={true}
-        />
-      </div>
-
-      {!isReconciled && (
-        <div className="card bg-[#fff3e0] border-2 border-[#FF9800] p-4">
-          <h4 className="font-semibold text-on-surface mb-2">⚠️ {t('reconciliation.discrepanciesFound')}</h4>
-          <ul className="text-body-sm text-on-surface-variant space-y-1">
-            {validation.credit_difference !== 0 && (
-              <li>• {t('reconciliation.creditDifference')}: RM {Math.abs(validation.credit_difference).toFixed(2)}</li>
-            )}
-            {validation.debit_difference !== 0 && (
-              <li>• {t('reconciliation.debitDifference')}: RM {Math.abs(validation.debit_difference).toFixed(2)}</li>
-            )}
-            {validation.count_difference !== 0 && (
-              <li>• {t('reconciliation.transactionCountDifference')}: {Math.abs(validation.count_difference)}</li>
-            )}
-          </ul>
+      {data.length === 0 && (
+        <div className="card text-center py-12 text-on-surface-variant">
+          No statements uploaded yet.
         </div>
       )}
 
-      {/* Action Button */}
-      <div className="flex gap-3">
-        <button
-          onClick={() => setSelectedStatement(null)}
-          className="px-4 py-2 border-2 border-outline rounded text-on-surface hover:bg-surface-container-low"
-        >
-          {t('reconciliation.checkAnotherStatement')}
-        </button>
+      {/* Statement list */}
+      <div className="space-y-3">
+        {data.map((stmt) => {
+          const isOpen = expanded.has(stmt.id);
+          const { diff, bank, system } = stmt;
+
+          return (
+            <div
+              key={stmt.id}
+              className={`card p-0 overflow-hidden border-2 ${stmt.is_reconciled ? 'border-green-400' : 'border-red-400'}`}
+            >
+              {/* Statement row — always visible */}
+              <div
+                className={`flex items-center gap-4 px-5 py-4 cursor-pointer transition-colors
+                  ${stmt.is_reconciled ? 'bg-green-50 hover:bg-green-100' : 'bg-red-50 hover:bg-red-100'}`}
+                onClick={() => toggleExpand(stmt.id)}
+              >
+                {/* Status icon */}
+                <span className="text-2xl flex-shrink-0">
+                  {stmt.is_reconciled ? '✅' : '❌'}
+                </span>
+
+                {/* Month + bank */}
+                <div className="flex-1 min-w-0">
+                  <p className="text-body-lg font-semibold text-on-surface">
+                    {stmt.month_year}
+                    <span className="ml-2 text-body-sm font-normal text-on-surface-variant">
+                      {stmt.bank_name}
+                    </span>
+                  </p>
+                  <p className="text-body-sm text-on-surface-variant truncate">
+                    {stmt.file_name} · Uploaded {fmtDate(stmt.upload_date)}
+                  </p>
+                </div>
+
+                {/* Quick stats */}
+                <div className="hidden md:flex items-center gap-6 flex-shrink-0 text-right">
+                  <div>
+                    <p className="text-body-xs text-on-surface-variant">Transactions</p>
+                    <p className={`text-body-md font-semibold ${diff.count_match ? 'text-green-600' : 'text-red-600'}`}>
+                      {system.total} / {bank.total}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-body-xs text-on-surface-variant">Debits</p>
+                    <p className={`text-body-md font-mono font-semibold ${diff.debits_match ? 'text-green-600' : 'text-red-600'}`}>
+                      {fmt(system.debits)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-body-xs text-on-surface-variant">Credits</p>
+                    <p className={`text-body-md font-mono font-semibold ${diff.credits_match ? 'text-green-600' : 'text-red-600'}`}>
+                      {fmt(system.credits)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Failed badges */}
+                {!stmt.is_reconciled && (
+                  <div className="flex flex-col gap-1 flex-shrink-0">
+                    {!diff.debits_match && (
+                      <span className="text-[10px] px-2 py-0.5 bg-red-200 text-red-800 rounded font-semibold">
+                        Debit off {fmt(Math.abs(diff.debit_diff))}
+                      </span>
+                    )}
+                    {!diff.credits_match && (
+                      <span className="text-[10px] px-2 py-0.5 bg-red-200 text-red-800 rounded font-semibold">
+                        Credit off {fmt(Math.abs(diff.credit_diff))}
+                      </span>
+                    )}
+                    {!diff.count_match && (
+                      <span className="text-[10px] px-2 py-0.5 bg-red-200 text-red-800 rounded font-semibold">
+                        Count off {Math.abs(diff.count_diff)} tx
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Expand chevron */}
+                <span className="text-on-surface-variant text-lg flex-shrink-0 ml-2">
+                  {isOpen ? '▲' : '▼'}
+                </span>
+              </div>
+
+              {/* Expanded detail */}
+              {isOpen && (
+                <div className="px-5 py-4 border-t-2 border-outline bg-surface">
+                  <table className="w-full text-body-sm text-left">
+                    <thead>
+                      <tr>
+                        <th className="py-2 pr-4 text-on-surface-variant font-semibold uppercase text-[11px] tracking-wider">Metric</th>
+                        <th className="py-2 pr-4 text-right text-on-surface-variant font-semibold uppercase text-[11px] tracking-wider">PDF / Bank</th>
+                        <th className="py-2 pr-4 text-right text-on-surface-variant font-semibold uppercase text-[11px] tracking-wider">System</th>
+                        <th className="py-2 text-right text-on-surface-variant font-semibold uppercase text-[11px] tracking-wider">Difference</th>
+                        <th className="py-2 text-center text-on-surface-variant font-semibold uppercase text-[11px] tracking-wider w-16">Match</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-outline">
+                      <DetailRow
+                        label="Total Debits"
+                        bank={fmt(bank.debits)}
+                        system={fmt(system.debits)}
+                        diff={diff.debit_diff !== 0 ? fmt(Math.abs(diff.debit_diff)) : null}
+                        match={diff.debits_match}
+                      />
+                      <DetailRow
+                        label="Total Credits"
+                        bank={fmt(bank.credits)}
+                        system={fmt(system.credits)}
+                        diff={diff.credit_diff !== 0 ? fmt(Math.abs(diff.credit_diff)) : null}
+                        match={diff.credits_match}
+                      />
+                      <DetailRow
+                        label="Debit Count"
+                        bank={bank.debit_count}
+                        system={system.debit_count}
+                        diff={bank.debit_count !== system.debit_count ? Math.abs(bank.debit_count - system.debit_count) + ' tx' : null}
+                        match={bank.debit_count === system.debit_count}
+                      />
+                      <DetailRow
+                        label="Credit Count"
+                        bank={bank.credit_count}
+                        system={system.credit_count}
+                        diff={bank.credit_count !== system.credit_count ? Math.abs(bank.credit_count - system.credit_count) + ' tx' : null}
+                        match={bank.credit_count === system.credit_count}
+                      />
+                      <DetailRow
+                        label="Total Transactions"
+                        bank={bank.total}
+                        system={system.total}
+                        diff={diff.count_diff !== 0 ? Math.abs(diff.count_diff) + ' tx' : null}
+                        match={diff.count_match}
+                      />
+                    </tbody>
+                  </table>
+
+                  {/* Action for failed */}
+                  {!stmt.is_reconciled && (
+                    <div className="mt-4 flex items-center gap-3">
+                      <p className="text-body-sm text-on-surface-variant flex-1">
+                        Some values don't match the PDF. Go to Compare to find the missing or wrong transactions.
+                      </p>
+                      <button
+                        onClick={() => navigate(`/compare?statement_id=${stmt.id}`)}
+                        className="px-4 py-2 bg-red-500 hover:bg-red-600 text-white font-semibold text-body-sm rounded border-2 border-red-600 transition-colors flex-shrink-0"
+                      >
+                        Open Compare →
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
 }
 
-function DetailCard({ label, bank, system, match }) {
+function DetailRow({ label, bank, system, diff, match }) {
   return (
-    <div className="card">
-      <p className="text-label-bold text-on-surface-variant uppercase tracking-widest mb-2">{label}</p>
-      <div className="space-y-2">
-        <div>
-          <p className="text-body-sm text-on-surface-variant">Bank</p>
-          <p className="font-semibold text-on-surface">{bank}</p>
-        </div>
-        <div>
-          <p className="text-body-sm text-on-surface-variant">System</p>
-          <p className="font-semibold text-on-surface">{system}</p>
-        </div>
-        <div className="text-right">
-          <p className="text-2xl">{match ? '✅' : '❌'}</p>
-        </div>
-      </div>
-    </div>
+    <tr className={match ? '' : 'bg-red-50'}>
+      <td className="py-2.5 pr-4 font-medium text-on-surface">{label}</td>
+      <td className="py-2.5 pr-4 text-right font-mono text-on-surface">{bank}</td>
+      <td className="py-2.5 pr-4 text-right font-mono text-on-surface">{system}</td>
+      <td className="py-2.5 text-right font-mono font-semibold text-red-600">
+        {diff ? `−${diff}` : <span className="text-on-surface-variant opacity-40">—</span>}
+      </td>
+      <td className="py-2.5 text-center text-lg">{match ? '✅' : '❌'}</td>
+    </tr>
   );
 }
