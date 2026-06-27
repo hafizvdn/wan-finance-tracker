@@ -32,11 +32,12 @@ function Sidebar({ collapsed, onToggle }) {
     { to: '/compare', label: 'Compare', icon: CompareIcon },
     { to: '/reports', label: 'Reports', icon: ReportIcon },
     { divider: true },
-    { label: 'Payroll', icon: PayrollIcon, section: true },
-    { to: '/payroll', label: 'Payroll Dashboard', icon: PayrollIcon },
-    { to: '/staff', label: 'Staff Directory', icon: StaffIcon },
-    { to: '/attendance', label: 'Attendance', icon: CalendarIcon },
-    { divider: true },
+    // Payroll section hidden — under maintenance
+    // { label: 'Payroll', icon: PayrollIcon, section: true },
+    // { to: '/payroll', label: 'Payroll Dashboard', icon: PayrollIcon },
+    // { to: '/staff', label: 'Staff Directory', icon: StaffIcon },
+    // { to: '/attendance', label: 'Attendance', icon: CalendarIcon },
+    // { divider: true },
     { to: '/settings', label: 'Settings', icon: SettingsIcon },
   ];
 

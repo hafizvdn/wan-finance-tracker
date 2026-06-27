@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu } = require('electron');
+const { app, BrowserWindow, Menu, dialog } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -6,20 +6,40 @@ const fs = require('fs');
 let mainWindow = null;
 let backendProcess = null;
 
-// Log file for debugging
-let logFile = null;
+// Log to userData (always writable, works in packaged app)
+function getLogPath() {
+  try { return path.join(app.getPath('userData'), 'electron-debug.log'); }
+  catch { return null; }
+}
 function log(msg) {
-  const timestamp = new Date().toISOString();
-  const fullMsg = `[${timestamp}] ${msg}\n`;
-  console.log(fullMsg);
-  if (!logFile) {
-    logFile = path.join(__dirname, '..', 'electron-debug.log');
-  }
+  const fullMsg = `[${new Date().toISOString()}] ${msg}\n`;
+  console.log(fullMsg.trim());
   try {
-    fs.appendFileSync(logFile, fullMsg);
-  } catch (e) {
-    // Ignore file write errors
+    const p = getLogPath();
+    if (p) fs.appendFileSync(p, fullMsg);
+  } catch {}
+}
+
+// Find node executable — packaged apps don't inherit full terminal PATH
+function findNodeExecutable() {
+  const candidates = [
+    process.env.NODE_PATH && path.join(process.env.NODE_PATH, 'node.exe'),
+    'node', // system PATH (works in dev)
+    'C:\\Program Files\\nodejs\\node.exe',
+    'C:\\Program Files (x86)\\nodejs\\node.exe',
+    path.join(process.env.APPDATA || '', '..', 'Local', 'Programs', 'nodejs', 'node.exe'),
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'nodejs', 'node.exe'),
+    // nvm-windows paths
+    path.join(process.env.APPDATA || '', 'nvm', 'current', 'node.exe'),
+  ].filter(Boolean);
+
+  for (const candidate of candidates) {
+    try {
+      if (candidate === 'node') return 'node'; // will fail at spawn if not in PATH
+      if (fs.existsSync(candidate)) return candidate;
+    } catch {}
   }
+  return 'node'; // fallback
 }
 
 // Port configuration
@@ -83,7 +103,10 @@ async function startBackend() {
   log(`[Electron] node_modules exists: ${fs.existsSync(nodeModulesPath)}`);
   log(`[Electron] better-sqlite3 exists: ${fs.existsSync(path.join(nodeModulesPath, 'better-sqlite3'))}`);
 
-  backendProcess = spawn('node', [backendPath], {
+  const nodeExe = findNodeExecutable();
+  log(`[Electron] Using node: ${nodeExe}`);
+
+  backendProcess = spawn(nodeExe, [backendPath], {
     cwd: backendDir,
     env: {
       ...process.env,
@@ -98,11 +121,18 @@ async function startBackend() {
 
   backendProcess.on('error', (err) => {
     log('[Electron] Backend spawn error: ' + err.message);
-    log('[Electron] Error code: ' + err.code);
+    dialog.showErrorBox(
+      'Backend Failed to Start',
+      `Could not start the backend server.\n\nError: ${err.message}\n\nNode path: ${nodeExe}\n\nCheck log: ${getLogPath()}`
+    );
   });
 
   backendProcess.on('exit', (code, signal) => {
     log(`[Electron] Backend exited: code=${code} signal=${signal}`);
+    if (code !== 0 && mainWindow) {
+      log('[Electron] Backend crashed — showing error page');
+      mainWindow.loadURL(`data:text/html,<h2>Backend crashed (code ${code})</h2><p>Check log: ${getLogPath()}</p>`);
+    }
   });
 
   return PORT;
