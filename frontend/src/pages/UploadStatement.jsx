@@ -162,6 +162,12 @@ export default function UploadStatement() {
             <Row label={t('uploadStatement.totalImported')} value={String(result.imported)} />
             <Row label={t('uploadStatement.autoCategorized')} value={String(result.auto_categorized)} />
             <Row label={t('uploadStatement.needsReview')} value={String(result.uncategorized)} />
+            {result.parse_warnings > 0 && (
+              <Row label={t('uploadStatement.parseWarnings')} value={String(result.parse_warnings)} />
+            )}
+            {result.parse_rejected > 0 && (
+              <Row label={t('uploadStatement.parseRejected')} value={String(result.parse_rejected)} />
+            )}
             {result.opening_balance != null && (
               <Row label={t('uploadStatement.openingBalance')} value={formatRM(result.opening_balance)} />
             )}

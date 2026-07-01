@@ -13,6 +13,8 @@ import StaffProfile from './pages/StaffProfile';
 import AttendancePage from './pages/AttendancePage';
 import SettingsPage from './pages/SettingsPage';
 import LanguageToggle from './components/LanguageToggle';
+import ThemeToggle from './components/ThemeToggle';
+import { ThemeProvider } from './contexts/ThemeContext';
 import { getDashboard, reconciliationAPI } from './services/api';
 
 export const AppContext = createContext();
@@ -188,7 +190,7 @@ function AppShell() {
 
   return (
     <AppContext.Provider value={contextValue}>
-      <div className="min-h-screen bg-background">
+      <div className="min-h-screen bg-background dark:bg-dark-background">
         <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} />
 
         <main
@@ -196,7 +198,7 @@ function AppShell() {
             ${collapsed ? 'ml-[60px]' : 'ml-sidebar'}`}
         >
           {/* Top bar */}
-          <header className="sticky top-0 z-20 bg-surface-bright/90 backdrop-blur-sm border-b-2 border-on-surface px-page py-3 flex items-center justify-between">
+          <header className="sticky top-0 z-20 bg-surface-bright/90 dark:bg-dark-surface/90 backdrop-blur-sm border-b-2 border-on-surface dark:border-dark-on-surface px-page py-3 flex items-center justify-between">
             <div className="flex items-center gap-4">
               <h1 className="font-headline text-headline-sm text-on-surface">
                 WAN Advertising
@@ -206,12 +208,12 @@ function AppShell() {
             <div className="flex items-center gap-3">
               {/* Period filter: Year → Month (hierarchical, one visual unit) */}
               {availableYears.length > 0 && (
-                <div className="flex items-center border-2 border-outline rounded overflow-hidden bg-surface">
+                <div className="flex items-center border-2 border-outline dark:border-dark-outline rounded overflow-hidden bg-surface dark:bg-dark-surface">
                   {/* Year */}
                   <select
                     value={selectedYear}
                     onChange={(e) => handleYearChange(e.target.value)}
-                    className="px-3 py-2 bg-surface text-on-surface text-body-sm border-r-2 border-outline focus:outline-none focus:bg-primary-container/20 cursor-pointer"
+                    className="px-3 py-2 bg-surface dark:bg-dark-surface text-on-surface dark:text-dark-on-surface text-body-sm border-r-2 border-outline dark:border-dark-outline focus:outline-none focus:bg-primary-container/20 dark:focus:bg-dark-surface-high cursor-pointer"
                   >
                     <option value="">All Years</option>
                     {availableYears.map((y) => (
@@ -224,7 +226,7 @@ function AppShell() {
                     <select
                       value={selectedMonth}
                       onChange={(e) => setSelectedMonth(e.target.value)}
-                      className="px-3 py-2 bg-surface text-on-surface text-body-sm focus:outline-none focus:bg-primary-container/20 cursor-pointer"
+                      className="px-3 py-2 bg-surface dark:bg-dark-surface text-on-surface dark:text-dark-on-surface text-body-sm focus:outline-none focus:bg-primary-container/20 dark:focus:bg-dark-surface-high cursor-pointer"
                     >
                       <option value="">All {selectedYear}</option>
                       {filteredMonths.map((m) => {
@@ -236,6 +238,7 @@ function AppShell() {
                   )}
                 </div>
               )}
+              <ThemeToggle />
               <LanguageToggle />
             </div>
           </header>
@@ -265,9 +268,11 @@ function AppShell() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <AppShell />
-    </BrowserRouter>
+    <ThemeProvider>
+      <BrowserRouter>
+        <AppShell />
+      </BrowserRouter>
+    </ThemeProvider>
   );
 }
 

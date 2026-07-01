@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import ConfirmDialog from '../components/ConfirmDialog';
+import { useTheme } from '../contexts/ThemeContext';
 import api from '../services/api';
 import {
   getCategories,
@@ -15,7 +16,8 @@ import {
 
 export default function SettingsPage() {
   const { t } = useTranslation();
-  const [tab, setTab] = useState('backup'); // 'backup' or 'categories'
+  const { theme, setTheme } = useTheme();
+  const [tab, setTab] = useState('backup'); // 'backup', 'categories', or 'appearance'
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [info, setInfo] = useState(null);
@@ -279,6 +281,16 @@ export default function SettingsPage() {
           }`}
         >
           {t('settings.categories')}
+        </button>
+        <button
+          onClick={() => setTab('appearance')}
+          className={`px-4 py-2 font-semibold transition ${
+            tab === 'appearance'
+              ? 'text-blue-600 border-b-2 border-blue-600'
+              : 'text-gray-600 hover:text-gray-800'
+          }`}
+        >
+          {t('settings.appearance')}
         </button>
       </div>
 
@@ -545,6 +557,40 @@ export default function SettingsPage() {
                 </table>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* APPEARANCE TAB */}
+      {tab === 'appearance' && (
+        <div className="max-w-sm">
+          <div className="card">
+            <p className="text-headline-sm font-headline text-on-surface mb-1">
+              {t('settings.theme')}
+            </p>
+            <p className="text-body-md text-on-surface-variant mb-4">
+              {t('settings.themeDesc')}
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { key: 'light', label: t('settings.themeLight'), icon: '☀️' },
+                { key: 'system', label: t('settings.themeSystem'), icon: '💻' },
+                { key: 'dark', label: t('settings.themeDark'), icon: '🌙' },
+              ].map(({ key, label, icon }) => (
+                <button
+                  key={key}
+                  onClick={() => setTheme(key)}
+                  className={`flex flex-col items-center gap-2 py-4 border-2 transition-all
+                    ${theme === key
+                      ? 'border-primary bg-primary-container/20 shadow-brutal-sm text-on-primary-container'
+                      : 'border-outline text-on-surface-variant hover:border-on-surface hover:bg-surface-container-low'
+                    }`}
+                >
+                  <span className="text-xl">{icon}</span>
+                  <span className="text-label-bold font-semibold">{label}</span>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}

@@ -249,7 +249,7 @@ function startsWithKeyword(line) {
  * Keywords with explicit CR/DR suffix follow that designation.
  * Otherwise defaults to DEBIT for safety.
  */
-function determineTxType(keyword) {
+function determineTxType(keyword, warnings) {
   // ── Tier 0: Explicit correction markers — (CR) or (DR) anywhere override everything ─
   if (/\(CR\)/i.test(keyword)) return 'CREDIT';
   if (/\(DR\)/i.test(keyword)) return 'DEBIT';
@@ -286,6 +286,10 @@ function determineTxType(keyword) {
   if (/\bDR\b/.test(keyword)) return 'DEBIT';
 
   // ── Default ──────────────────────────────────────────────────────────────────
+  // No explicit CR/DR direction found. We still default to DEBIT for safety, but
+  // record a warning so the caller can surface it instead of silently
+  // (mis)classifying what might actually be income.
+  if (warnings) warnings.push({ keyword: keyword.substring(0, 60), reason: 'UNKNOWN_DIRECTION_DEFAULTED_DEBIT' });
   console.log(`[PARSER] No CR/DR found, defaulting DEBIT: "${keyword.substring(0, 60)}"`);
   return 'DEBIT';
 }
@@ -394,6 +398,8 @@ export async function parseStatementPDF(filePath) {
     totalWithdrawals: null,
     totalDeposits: null,
     transactions: [],
+    warnings: [],                                    // unknown-direction keywords (defaulted to DEBIT)
+    rejected: { total: 0, NO_KEYWORD: 0, NO_AMOUNT: 0, NO_DATE: 0 }, // rows dropped during assembly
   };
 
   // ── 1. HEADER EXTRACTION ────────────────────────────────────────────────────
@@ -622,7 +628,7 @@ export async function parseStatementPDF(filePath) {
 
     // Validate before saving
     if (keyword && amount != null && date) {
-      const txType = determineTxType(keyword);
+      const txType = determineTxType(keyword, result.warnings);
       const merchantName = extractMerchant(keyword, descLines);
       // QR transactions: prefer the QR REF NO extracted from description (unique per transaction)
       const refNo = qrRefNo || extractRef(keyword);
@@ -645,9 +651,12 @@ export async function parseStatementPDF(filePath) {
         reference_no: refNo,
       });
     } else {
-      // Track why this transaction was rejected (only log first few to avoid spam)
+      // A row that couldn't be assembled into a valid transaction is DROPPED.
+      // Count every drop (not just the first few) so the caller can surface it.
+      const issue = !keyword ? 'NO_KEYWORD' : amount == null ? 'NO_AMOUNT' : 'NO_DATE';
+      result.rejected.total++;
+      result.rejected[issue] = (result.rejected[issue] || 0) + 1;
       if (flushedCount < 10) {
-        const issue = !keyword ? 'NO_KEYWORD' : amount == null ? 'NO_AMOUNT' : amount === 0 ? 'ZERO_AMOUNT' : 'NO_DATE';
         console.log(`  ⚠️  Rejected (${issue}): keyword="${keyword?.substring(0, 15)}" amount=${amount} date=${date?.day}/${date?.month}`);
       }
     }
@@ -776,6 +785,8 @@ export async function parseStatementPDF(filePath) {
   console.log(`  ✅ Credits: ${creditCount} (expected 169, missing ${Math.max(0, 169 - creditCount)})`);
   console.log(`  Expected: ~347 (178 debits + 169 credits)`);
   console.log(`  📈 Flush breakdown:`, flushReasons);
+  console.log(`  ⚠️  Dropped rows: ${result.rejected.total}`, result.rejected);
+  console.log(`  ⚠️  Unknown-direction (defaulted DEBIT): ${result.warnings.length}`);
 
   // Show first 5 transactions to verify structure
   if (rawTransactions.length > 0) {

@@ -214,6 +214,8 @@
     "totalImported": "Jumlah Diimport",
     "autoCategorized": "Dikategorikan Secara Automatik",
     "needsReview": "Memerlukan Ulasan",
+    "parseWarnings": "Jenis tidak pasti — semak",
+    "parseRejected": "Baris gagal dibaca",
     "openingBalance": "Baki Pembukaan",
     "closingBalance": "Baki Penutup",
     "recentlyUploaded": "Baru-baru ini Dimuat Naik",
@@ -399,6 +401,12 @@
     "confirmDeleteCategory": "Adakah anda pasti? Ini akan nyahaktifkan kategori.",
     "confirmDeleteRule": "Padam peraturan ini?",
     "uniqueNameError": "Nama kategori mestilah unik",
-    "noRules": "Tiada peraturan lagi"
+    "noRules": "Tiada peraturan lagi",
+    "appearance": "Penampilan",
+    "theme": "Tema",
+    "themeDesc": "Pilih bagaimana aplikasi kelihatan. Sistem mengikut tetapan OS anda.",
+    "themeLight": "Cerah",
+    "themeDark": "Gelap",
+    "themeSystem": "Sistem"
   }
 }

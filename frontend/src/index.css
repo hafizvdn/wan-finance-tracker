@@ -32,6 +32,14 @@
   ::-webkit-scrollbar-thumb:hover {
     background: #737a61;
   }
+
+  /* Dark mode scrollbar */
+  html.dark ::-webkit-scrollbar-thumb {
+    background: #8d9479;
+  }
+  html.dark ::-webkit-scrollbar-thumb:hover {
+    background: #c3caac;
+  }
 }
 
 @layer components {
@@ -40,7 +48,9 @@
            border-2 border-on-surface shadow-brutal-sm
            hover:shadow-brutal hover:translate-x-[-2px] hover:translate-y-[-2px]
            active:shadow-none active:translate-x-[2px] active:translate-y-[2px]
-           transition-all duration-100 select-none;
+           transition-all duration-100 select-none
+           dark:bg-dark-primary dark:text-dark-on-primary dark:border-dark-on-surface
+           dark:shadow-brutal-sm-dk dark:hover:shadow-brutal-dk;
   }
 
   .btn-secondary {
@@ -48,7 +58,9 @@
            border-2 border-on-surface shadow-brutal-sm
            hover:shadow-brutal hover:translate-x-[-2px] hover:translate-y-[-2px]
            active:shadow-none active:translate-x-[2px] active:translate-y-[2px]
-           transition-all duration-100 select-none;
+           transition-all duration-100 select-none
+           dark:bg-dark-surface-high dark:text-dark-on-surface dark:border-dark-on-surface
+           dark:shadow-brutal-sm-dk dark:hover:shadow-brutal-dk;
   }
 
   .btn-error {
@@ -56,37 +68,47 @@
            border-2 border-on-surface shadow-brutal-sm
            hover:shadow-brutal hover:translate-x-[-2px] hover:translate-y-[-2px]
            active:shadow-none active:translate-x-[2px] active:translate-y-[2px]
-           transition-all duration-100 select-none;
+           transition-all duration-100 select-none
+           dark:bg-dark-error dark:text-inverse-surface dark:border-dark-on-surface
+           dark:shadow-brutal-sm-dk dark:hover:shadow-brutal-dk;
   }
 
   .card {
-    @apply bg-surface-bright border-2 border-on-surface shadow-brutal p-card;
+    @apply bg-surface-bright border-2 border-on-surface shadow-brutal p-card
+           dark:bg-dark-surface dark:border-dark-on-surface dark:shadow-brutal-dk;
   }
 
   .input-field {
     @apply w-full px-3 py-2.5 bg-surface-container-low border-2 border-on-surface
            text-on-surface text-body-md
            focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary
-           placeholder:text-outline;
+           placeholder:text-outline
+           dark:bg-dark-surface-highest dark:border-dark-on-surface dark:text-dark-on-surface
+           dark:placeholder:text-dark-outline dark:focus:ring-dark-primary dark:focus:border-dark-primary;
   }
 
   .select-field {
     @apply w-full px-3 py-2.5 bg-surface-container-low border-2 border-on-surface
            text-on-surface text-body-md appearance-none cursor-pointer
-           focus:outline-none focus:ring-2 focus:ring-primary;
+           focus:outline-none focus:ring-2 focus:ring-primary
+           dark:bg-dark-surface-highest dark:border-dark-on-surface dark:text-dark-on-surface
+           dark:focus:ring-dark-primary;
   }
 
   .badge {
     @apply inline-flex items-center px-2.5 py-0.5 text-label-bold
-           border border-on-surface;
+           border border-on-surface
+           dark:border-dark-on-surface;
   }
 
   .table-header {
     @apply bg-surface-container-highest text-label-upper uppercase
-           tracking-wider px-4 py-3 text-left border-b-2 border-on-surface;
+           tracking-wider px-4 py-3 text-left border-b-2 border-on-surface
+           dark:bg-dark-surface-highest dark:text-dark-on-surface-variant dark:border-dark-on-surface;
   }
 
   .table-cell {
-    @apply px-4 py-3 text-body-md border-b border-surface-container-high;
+    @apply px-4 py-3 text-body-md border-b border-surface-container-high
+           dark:border-dark-surface-highest;
   }
 }

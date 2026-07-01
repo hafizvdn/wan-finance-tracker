@@ -271,6 +271,8 @@ router.post('/upload', upload.single('file'), async (req, res, next) => {
         new: imported,
         flagged,
         skipped,
+        parse_warnings: (parsed.warnings && parsed.warnings.length) || 0,
+        parse_rejected: (parsed.rejected && parsed.rejected.total) || 0,
         auto_categorized: autoCategorized,
         uncategorized: imported - autoCategorized,
         opening_balance: parsed.openingBalance,
