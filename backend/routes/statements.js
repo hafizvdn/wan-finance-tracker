@@ -501,10 +501,8 @@ router.delete('/:id', (req, res, next) => {
 
       // Delete all child records for each transaction
       const delFiles = db.prepare('DELETE FROM transaction_files WHERE transaction_id = ?');
-      const delStaff = db.prepare('DELETE FROM staff_payments WHERE transaction_id = ?');
       for (const txId of txIds) {
         delFiles.run(txId);
-        delStaff.run(txId);
       }
 
       // Now safe to delete the transactions and the statement

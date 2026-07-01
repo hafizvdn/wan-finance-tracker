@@ -120,10 +120,9 @@ export async function initializeDatabase() {
     )
   `);
 
-  // Note: staff_payments table is LEGACY and no longer used.
-  // The payroll module (payroll_records) replaced it.
-  // Keeping the table definition here for backward compatibility with old data,
-  // but no new records should be inserted into this table.
+  // Note: the legacy `staff_payments` table has been fully removed from the app.
+  // The payroll module (payroll_records) replaced it. It is no longer created,
+  // referenced, or written to anywhere in the codebase.
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS staff (
