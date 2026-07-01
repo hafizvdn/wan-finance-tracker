@@ -295,12 +295,8 @@ export async function initializeDatabase() {
     }
   }
 
-  // Migration: add stored_file_name column if missing
-  try {
-    db.exec('ALTER TABLE statements ADD COLUMN stored_file_name TEXT');
-  } catch (e) {
-    // Column already exists — safe to ignore
-  }
+  // Schema changes are applied via the versioned migration runner below
+  // (see MIGRATIONS / PRAGMA user_version at the end of this function).
 
   // ── Category definitions (Malay) ────────────────────────────────────────────
   const CATEGORIES = [
@@ -404,40 +400,59 @@ export async function initializeDatabase() {
     ['Pindahan & Lain-lain', 'BAYARAN BALIK', 55],
   ];
 
-  // ── Migration: replace categories if they don't match the new set ─────────────
-  const existingNames = db.prepare('SELECT category_name FROM categories').all().map(r => r.category_name);
-  const newNames = CATEGORIES.map(c => c[0]);
-  const needsUpdate = !newNames.every(n => existingNames.includes(n));
+  // ── Versioned migration runner ───────────────────────────────────────────────
+  // Uses SQLite's built-in PRAGMA user_version as a monotonic schema version.
+  // Each migration runs exactly once, in order, all inside a single transaction.
+  // IMPORTANT: migrations must NEVER destroy user data (categorizations, notes…).
+  const MIGRATIONS = [
+    // v1 — baseline: ensure statements.stored_file_name exists on older DBs
+    (d) => {
+      try { d.exec('ALTER TABLE statements ADD COLUMN stored_file_name TEXT'); } catch (_) {}
+    },
 
-  if (needsUpdate) {
-    db.transaction(() => {
-      // Detach transactions from old categories, clear old data
-      db.exec("UPDATE transactions SET category_id = NULL, status = CASE WHEN status = 'CATEGORIZED' THEN 'UNCATEGORIZED' ELSE status END");
-      db.exec('DELETE FROM category_rules');
-      db.exec('DELETE FROM categories');
+    // v2 — seed/upsert categories + rules idempotently.
+    //      Replaces the old boot-time reseed that wiped transactions.category_id.
+    //      Existing categories are updated in place (never deleted), so manual
+    //      transaction categorizations are preserved.
+    (d) => {
+      const upsertCat = d.prepare(`
+        INSERT INTO categories (category_name, description, color_code, is_staff_related)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(category_name) DO UPDATE SET
+          description      = excluded.description,
+          color_code       = excluded.color_code,
+          is_staff_related = excluded.is_staff_related
+      `);
+      for (const cat of CATEGORIES) upsertCat.run(...cat);
 
-      // Insert new categories
-      const insertCat = db.prepare(
-        'INSERT INTO categories (category_name, description, color_code, is_staff_related) VALUES (?, ?, ?, ?)'
-      );
-      for (const cat of CATEGORIES) insertCat.run(...cat);
-
-      // Build name→id map
+      // Rules carry no user data — safe to rebuild against current category ids.
       const catMap = new Map(
-        db.prepare('SELECT id, category_name FROM categories').all().map(r => [r.category_name, r.id])
+        d.prepare('SELECT id, category_name FROM categories').all().map(r => [r.category_name, r.id])
       );
-
-      // Insert rules using resolved IDs
-      const insertRule = db.prepare(
+      d.exec('DELETE FROM category_rules');
+      const insertRule = d.prepare(
         'INSERT INTO category_rules (category_id, keyword, priority) VALUES (?, ?, ?)'
       );
       for (const [name, keyword, priority] of RULES_BY_NAME) {
         const id = catMap.get(name);
         if (id) insertRule.run(id, keyword, priority);
       }
-    })();
+    },
+  ];
 
-    console.log('Categories updated to new Malay set.');
+  const runMigrations = db.transaction(() => {
+    const from = db.pragma('user_version', { simple: true });
+    for (let i = from; i < MIGRATIONS.length; i++) {
+      MIGRATIONS[i](db);
+      db.pragma(`user_version = ${i + 1}`);
+    }
+    return { from, to: MIGRATIONS.length };
+  });
+  const { from, to } = runMigrations();
+  if (from !== to) {
+    console.log(`Migrations applied: user_version ${from} -> ${to}.`);
+  } else {
+    console.log(`No migrations needed (user_version = ${to}).`);
   }
 
   console.log(`Database initialized successfully at: ${dbPath}`);
