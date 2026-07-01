@@ -44,13 +44,29 @@ async function start() {
   await initializeDatabase();
 
   // Middleware
-  app.use(cors());
+  // Lock CORS to local origins only. The packaged Electron app is same-origin
+  // (frontend is served by this same server); the Vite dev server reaches the
+  // API through its own proxy, so cross-origin browser access is never needed.
+  const allowedOrigins = [
+    `http://localhost:${PORT}`,
+    `http://127.0.0.1:${PORT}`,
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+  ];
+  app.use(cors({
+    origin(origin, cb) {
+      // Allow same-origin / non-browser requests (no Origin header) and whitelisted local origins
+      if (!origin || allowedOrigins.includes(origin)) return cb(null, true);
+      return cb(new Error('Not allowed by CORS'));
+    },
+  }));
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
-  // Static files for uploaded content (use same baseDir as database)
-  app.use('/uploads', express.static(path.join(baseDir, 'uploads')));
-  app.use('/exports', express.static(path.join(baseDir, 'exports')));
+  // NOTE: uploaded statements and generated exports are intentionally NOT served
+  // as public static files. Statement PDFs are delivered through the authorized
+  // route GET /api/statements/:id/pdf, and reports stream directly from their
+  // API endpoints. This prevents anyone on the machine from browsing raw files.
 
 // Serve frontend in production
 const frontendDist = path.join(__dirname, '..', 'frontend', 'dist');
@@ -88,8 +104,8 @@ if (fs.existsSync(frontendDist)) {
 app.use(notFound);
 app.use(errorHandler);
 
-app.listen(PORT, () => {
-    console.log(`WAN Advertising server running on http://localhost:${PORT}`);
+app.listen(PORT, '127.0.0.1', () => {
+    console.log(`WAN Advertising server running on http://127.0.0.1:${PORT}`);
   });
 }
 
