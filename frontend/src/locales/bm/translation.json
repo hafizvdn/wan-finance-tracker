@@ -287,6 +287,12 @@
     "balanceAfter": "Baki Selepas",
     "notes": "Nota",
     "addNotes": "Tambah nota (pilihan)...",
+    "paymentType": "Jenis bayaran",
+    "typeSalary": "Gaji",
+    "typeAdvance": "Pendahuluan",
+    "typeBalance": "Baki",
+    "staffName": "Nama pekerja",
+    "staffNamePlaceholder": "Bayaran untuk siapa?",
     "selectCategory": "-- Pilih Kategori --",
     "archivedOn": "Diarkibkan pada"
   },

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { getDb } from '../database.js';
+import { detectStaffPayment, PAYMENT_TYPES } from '../utils/staffDetect.js';
 
 const router = Router();
 
@@ -93,9 +94,17 @@ router.get('/', (req, res, next) => {
 
     const transactions = db.prepare(dataQuery).all(...params, parseInt(limit), offset);
 
+    // Attach a staff-payment suggestion (person + type) derived from the merchant
+    // line, so the Transactions page can pre-fill those fields when a salary
+    // category is chosen. Cheap string parsing; harmless for non-staff rows.
+    const withSuggest = transactions.map((t) => {
+      const s = detectStaffPayment(t.merchant_name);
+      return { ...t, suggested_staff_name: s.staff_name, suggested_payment_type: s.payment_type };
+    });
+
     res.json({
       success: true,
-      data: transactions,
+      data: withSuggest,
       pagination: {
         page: parseInt(page),
         limit: parseInt(limit),
@@ -140,7 +149,7 @@ router.get('/:id', (req, res, next) => {
 router.put('/:id', (req, res, next) => {
   try {
     const db = getDb();
-    const { category_id, notes, status, transaction_type } = req.body;
+    const { category_id, notes, status, transaction_type, payment_type, staff_name } = req.body;
 
     const tx = db.prepare('SELECT * FROM transactions WHERE id = ?').get(req.params.id);
     if (!tx) {
@@ -159,11 +168,28 @@ router.put('/:id', (req, res, next) => {
       newStatus = 'CATEGORIZED';
     }
 
+    // Staff-payment fields only apply to staff-related categories. If the chosen
+    // category isn't staff-related, clear them so stale data can't linger.
+    let isStaffCategory = 0;
+    if (newCategoryId) {
+      const cat = db.prepare('SELECT is_staff_related FROM categories WHERE id = ?').get(newCategoryId);
+      isStaffCategory = cat ? cat.is_staff_related : 0;
+    }
+    let newPaymentType = payment_type !== undefined ? payment_type : tx.payment_type;
+    let newStaffName = staff_name !== undefined ? staff_name : tx.staff_name;
+    if (!isStaffCategory) {
+      newPaymentType = null;
+      newStaffName = null;
+    } else if (newPaymentType && !PAYMENT_TYPES.includes(newPaymentType)) {
+      newPaymentType = 'SALARY'; // guard against unexpected values
+    }
+
     db.prepare(`
       UPDATE transactions
-      SET category_id = ?, notes = ?, status = ?, transaction_type = ?, updated_at = CURRENT_TIMESTAMP
+      SET category_id = ?, notes = ?, status = ?, transaction_type = ?,
+          payment_type = ?, staff_name = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
-    `).run(newCategoryId, newNotes, newStatus, newType, req.params.id);
+    `).run(newCategoryId, newNotes, newStatus, newType, newPaymentType, newStaffName, req.params.id);
 
     const updated = db.prepare(`
       SELECT t.*, c.category_name, c.color_code

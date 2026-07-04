@@ -57,12 +57,17 @@ function getReportData(monthYear, year) {
     ORDER BY t.transaction_date ASC, t.id ASC
   `).all(...params);
 
+  // Group staff payments by the confirmed staff person (falls back to the raw
+  // merchant line if not tagged yet), so weekly pay and advances/balances for the
+  // same person roll up into one "total paid" row. Statutory contributions
+  // (KWSP/PERKESO) are no longer staff-related, so they're excluded automatically.
   const staffPayments = db.prepare(`
-    SELECT t.merchant_name as staff_name, SUM(t.amount) as total_paid, COUNT(*) as payments
+    SELECT COALESCE(NULLIF(t.staff_name, ''), t.merchant_name) as staff_name,
+           SUM(t.amount) as total_paid, COUNT(*) as payments
     FROM transactions t
     JOIN categories c ON t.category_id = c.id
-    WHERE c.is_staff_related = 1 ${catDateFilter ? catDateFilter.replace('AND ', 'AND ') : ''}
-    GROUP BY t.merchant_name
+    WHERE c.is_staff_related = 1 ${catDateFilter}
+    GROUP BY COALESCE(NULLIF(t.staff_name, ''), t.merchant_name)
     ORDER BY total_paid DESC
   `).all(...params);
 

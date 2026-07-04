@@ -305,7 +305,7 @@ export async function initializeDatabase() {
     ['Upah Pekerja Part Time', 'Bayaran harian, upah ikut projek, kontraktor',                '#FF9800', 1],
     ['Operasi & Lapangan',     'Minyak lori, duit makan, elaun pemasangan, toll, parking',    '#2196F3', 0],
     ['Pembelian & Bekalan',    'Bahan mentah, alatan, stok jual semula, bekalan pejabat, spare part', '#FF5722', 0],
-    ['Caruman Wajib',          'KWSP, PERKESO, caruman berkanun',                             '#9C27B0', 1],
+    ['Caruman Wajib',          'KWSP, PERKESO, caruman berkanun',                             '#9C27B0', 0],
     ['Utiliti',                'Elektrik, air, internet, telefon',                            '#00BCD4', 0],
     ['Sewa & Hartanah',        'Sewa premis, deposit pejabat',                                '#795548', 0],
     ['Cukai & Kerajaan',       'LHDN, duti setem, SST, bayaran kerajaan',                    '#607D8B', 0],
@@ -436,6 +436,17 @@ export async function initializeDatabase() {
         const id = catMap.get(name);
         if (id) insertRule.run(id, keyword, priority);
       }
+    },
+
+    // v3 — staff-payment tagging. Adds a payment_type (SALARY / ADVANCE / BALANCE)
+    //      and a normalised staff_name to each transaction, so salary payments can
+    //      be grouped per person even when staff change month to month or are paid
+    //      weekly. Also stops treating statutory contributions (KWSP / PERKESO) as
+    //      staff salary, so they no longer appear in the Staff Payroll summary.
+    (d) => {
+      try { d.exec('ALTER TABLE transactions ADD COLUMN payment_type TEXT'); } catch (_) {}
+      try { d.exec('ALTER TABLE transactions ADD COLUMN staff_name TEXT'); } catch (_) {}
+      try { d.exec("UPDATE categories SET is_staff_related = 0 WHERE category_name = 'Caruman Wajib'"); } catch (_) {}
     },
   ];
 

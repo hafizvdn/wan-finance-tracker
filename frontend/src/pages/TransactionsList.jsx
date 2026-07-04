@@ -40,6 +40,8 @@ export default function TransactionsList() {
   const [editingTx, setEditingTx] = useState(null);
   const [editCategory, setEditCategory] = useState('');
   const [editNotes, setEditNotes] = useState('');
+  const [editPaymentType, setEditPaymentType] = useState('');
+  const [editStaffName, setEditStaffName] = useState('');
   const [saving, setSaving] = useState(false);
 
   // Bulk
@@ -114,6 +116,21 @@ export default function TransactionsList() {
     setEditingTx(tx);
     setEditCategory(tx.category_id || '');
     setEditNotes(tx.notes || '');
+    // Pre-fill staff fields: saved value, else the auto-detected suggestion when
+    // this transaction is already in a staff (salary) category.
+    setEditPaymentType(tx.payment_type || (tx.is_staff_related ? (tx.suggested_payment_type || 'SALARY') : ''));
+    setEditStaffName(tx.staff_name || (tx.is_staff_related ? (tx.suggested_staff_name || tx.merchant_name || '') : ''));
+  }
+
+  // When the user switches to a staff-related category, pre-fill the payment type
+  // and staff person from the saved value or the auto-detected suggestion.
+  function handleCategoryChange(newCatId) {
+    setEditCategory(newCatId);
+    const cat = categories.find((c) => String(c.id) === String(newCatId));
+    if (cat && cat.is_staff_related && editingTx) {
+      if (!editPaymentType) setEditPaymentType(editingTx.payment_type || editingTx.suggested_payment_type || 'SALARY');
+      if (!editStaffName) setEditStaffName(editingTx.staff_name || editingTx.suggested_staff_name || editingTx.merchant_name || '');
+    }
   }
 
   async function saveEdit() {
@@ -123,6 +140,8 @@ export default function TransactionsList() {
       const res = await updateTransaction(editingTx.id, {
         category_id: editCategory || null,
         notes: editNotes,
+        payment_type: editPaymentType || null,
+        staff_name: editStaffName || null,
       });
       if (res.success) {
         setTransactions((prev) =>
@@ -146,6 +165,8 @@ export default function TransactionsList() {
       const res = await updateTransaction(editingTx.id, {
         category_id: editCategory || null,
         notes: editNotes,
+        payment_type: editPaymentType || null,
+        staff_name: editStaffName || null,
       });
       if (res.success) {
         setTransactions((prev) =>
@@ -641,9 +662,57 @@ export default function TransactionsList() {
                 <CategoryPicker
                   categories={categories}
                   value={editCategory}
-                  onChange={setEditCategory}
+                  onChange={handleCategoryChange}
                 />
               </div>
+
+              {/* Staff payment details — only for staff/salary categories */}
+              {(() => {
+                const editCat = categories.find((c) => String(c.id) === String(editCategory));
+                if (!editCat?.is_staff_related) return null;
+                const types = [
+                  { key: 'SALARY', label: t('transactionsList.typeSalary') },
+                  { key: 'ADVANCE', label: t('transactionsList.typeAdvance') },
+                  { key: 'BALANCE', label: t('transactionsList.typeBalance') },
+                ];
+                return (
+                  <div className="bg-primary-container/10 border-2 border-primary/40 rounded p-3 space-y-3">
+                    <div>
+                      <label className="block text-label-bold text-on-surface-variant uppercase tracking-wider mb-1.5">
+                        {t('transactionsList.paymentType')}
+                      </label>
+                      <div className="grid grid-cols-3 gap-2">
+                        {types.map(({ key, label }) => (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => setEditPaymentType(key)}
+                            className={`px-3 py-2 rounded border-2 text-body-sm font-semibold transition-all ${
+                              editPaymentType === key
+                                ? 'border-primary bg-primary-container text-on-primary-container'
+                                : 'border-outline text-on-surface-variant hover:border-on-surface'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-label-bold text-on-surface-variant uppercase tracking-wider mb-1.5">
+                        {t('transactionsList.staffName')}
+                      </label>
+                      <input
+                        type="text"
+                        value={editStaffName}
+                        onChange={(e) => setEditStaffName(e.target.value)}
+                        placeholder={t('transactionsList.staffNamePlaceholder')}
+                        className="input-field"
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div>
                 <label className="block text-label-bold text-on-surface-variant uppercase tracking-wider mb-1.5">

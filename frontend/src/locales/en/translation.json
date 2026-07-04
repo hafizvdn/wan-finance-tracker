@@ -287,6 +287,12 @@
     "balanceAfter": "Balance After",
     "notes": "Notes",
     "addNotes": "Add notes (optional)...",
+    "paymentType": "Payment type",
+    "typeSalary": "Salary",
+    "typeAdvance": "Advance",
+    "typeBalance": "Balance",
+    "staffName": "Staff name",
+    "staffNamePlaceholder": "Who is this payment for?",
     "selectCategory": "-- Select Category --",
     "archivedOn": "Archived on"
   },
