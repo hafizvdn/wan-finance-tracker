@@ -2,19 +2,23 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 
 const ThemeContext = createContext();
 
+const prefersDark = () => window.matchMedia('(prefers-color-scheme: dark)').matches;
+
+const resolveDark = (t) => t === 'dark' || (t === 'system' && prefersDark());
+
 export function ThemeProvider({ children }) {
   const [theme, setThemeState] = useState(() => localStorage.getItem('theme') || 'system');
+  // Resolved boolean — 'system' collapses to the actual OS preference.
+  // Exposed so non-CSS consumers (e.g. recharts SVG props) can pick colors.
+  const [isDark, setIsDark] = useState(() => resolveDark(localStorage.getItem('theme') || 'system'));
 
   useEffect(() => {
     const root = document.documentElement;
 
     const apply = (t) => {
-      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      if (t === 'dark' || (t === 'system' && prefersDark)) {
-        root.classList.add('dark');
-      } else {
-        root.classList.remove('dark');
-      }
+      const dark = resolveDark(t);
+      root.classList.toggle('dark', dark);
+      setIsDark(dark);
     };
 
     apply(theme);
@@ -33,7 +37,7 @@ export function ThemeProvider({ children }) {
   };
 
   return (
-    <ThemeContext.Provider value={{ theme, setTheme }}>
+    <ThemeContext.Provider value={{ theme, setTheme, isDark }}>
       {children}
     </ThemeContext.Provider>
   );

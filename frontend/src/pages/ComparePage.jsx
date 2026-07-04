@@ -182,16 +182,16 @@ export default function ComparePage() {
           <div className="grid grid-cols-5 gap-3">
             <SummaryCard label="Statement" value={selectedStmt.month_year} />
             <SummaryCard label="Total Transactions" value={transactions.length} />
-            <SummaryCard label="Total Debits" value={formatRM(totalDR)} valueClass="text-red-600" />
-            <SummaryCard label="Total Credits" value={formatRM(totalCR)} valueClass="text-green-600" />
+            <SummaryCard label="Total Debits" value={formatRM(totalDR)} valueClass="text-red-600 dark:text-red-400" />
+            <SummaryCard label="Total Credits" value={formatRM(totalCR)} valueClass="text-green-600 dark:text-green-400" />
             <SummaryCard
               label="Verified"
               value={`${checkedCount} / ${filtered.length}`}
               valueClass={
                 filtered.length > 0 && checkedCount === filtered.length
-                  ? 'text-green-600'
+                  ? 'text-green-600 dark:text-green-400'
                   : checkedCount > 0
-                  ? 'text-amber-600'
+                  ? 'text-amber-600 dark:text-amber-400'
                   : 'text-on-surface'
               }
             />
@@ -287,8 +287,8 @@ export default function ComparePage() {
                       onClick={() => setStatusFilter(tab.key)}
                       className={`px-3 py-1 rounded text-body-xs font-semibold border transition-colors
                         ${statusFilter === tab.key
-                          ? tab.key === 'PENDING'  ? 'bg-amber-100 border-amber-400 text-amber-800'
-                          : tab.key === 'VERIFIED' ? 'bg-green-100 border-green-500 text-green-800'
+                          ? tab.key === 'PENDING'  ? 'bg-amber-100 dark:bg-amber-500/20 border-amber-400 dark:border-amber-600 text-amber-800 dark:text-amber-200'
+                          : tab.key === 'VERIFIED' ? 'bg-green-100 dark:bg-green-500/20 border-green-500 dark:border-green-600 text-green-800 dark:text-green-200'
                           : 'bg-primary-container border-primary text-on-primary-container'
                           : 'bg-surface border-outline text-on-surface-variant hover:bg-surface-container-low'
                         }`}
@@ -339,18 +339,18 @@ export default function ComparePage() {
                         onClick={() => toggleCheck(tx.id)}
                         className={`flex items-center gap-3 px-3 py-2.5 border-b border-outline last:border-0 cursor-pointer select-none transition-colors
                           ${isChecked
-                            ? 'bg-green-50 border-l-4 border-l-green-500'
-                            : 'bg-amber-50 border-l-4 border-l-amber-400 hover:bg-amber-100'
+                            ? 'bg-green-50 dark:bg-green-500/10 border-l-4 border-l-green-500'
+                            : 'bg-amber-50 dark:bg-amber-500/10 border-l-4 border-l-amber-400 hover:bg-amber-100 dark:hover:bg-amber-500/20'
                           }`}
                       >
                         {/* Pass / Pending badge */}
                         <div className="flex-shrink-0 w-16 text-center">
                           {isChecked ? (
-                            <span className="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded bg-green-100 text-green-700 border border-green-400">
+                            <span className="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary-container text-on-primary-container border border-primary">
                               ✅ PASS
                             </span>
                           ) : (
-                            <span className="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 border border-amber-400">
+                            <span className="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-200 border border-amber-400 dark:border-amber-600">
                               ⏳ PENDING
                             </span>
                           )}
@@ -370,10 +370,7 @@ export default function ComparePage() {
                         {/* Amount + type toggle */}
                         <div className="flex-shrink-0 w-36 flex items-center gap-1.5">
                           <div>
-                            <p
-                              className="text-body-sm font-mono font-bold"
-                              style={{ color: isDR ? '#dc2626' : '#16a34a' }}
-                            >
+                            <p className={`text-body-sm font-mono font-bold ${isDR ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'}`}>
                               {isDR ? '−' : '+'}{formatRM(tx.amount)}
                             </p>
                             {tx.balance_after != null && (
@@ -387,8 +384,8 @@ export default function ComparePage() {
                             title="Click to flip DEBIT ↔ CREDIT"
                             className={`flex-shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded border transition-colors
                               ${isDR
-                                ? 'bg-red-100 border-red-400 text-red-700 hover:bg-red-200'
-                                : 'bg-green-100 border-green-400 text-green-700 hover:bg-green-200'
+                                ? 'bg-error-container border-error text-on-error-container hover:opacity-80'
+                                : 'bg-primary-container border-primary text-on-primary-container hover:opacity-80'
                               }
                               ${wasChanged ? 'ring-2 ring-amber-400' : ''}`}
                           >

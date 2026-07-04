@@ -20,26 +20,32 @@ function log(msg) {
   } catch {}
 }
 
-// Find node executable — packaged apps don't inherit full terminal PATH
-function findNodeExecutable() {
-  const candidates = [
-    process.env.NODE_PATH && path.join(process.env.NODE_PATH, 'node.exe'),
-    'node', // system PATH (works in dev)
-    'C:\\Program Files\\nodejs\\node.exe',
-    'C:\\Program Files (x86)\\nodejs\\node.exe',
-    path.join(process.env.APPDATA || '', '..', 'Local', 'Programs', 'nodejs', 'node.exe'),
-    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'nodejs', 'node.exe'),
-    // nvm-windows paths
-    path.join(process.env.APPDATA || '', 'nvm', 'current', 'node.exe'),
-  ].filter(Boolean);
+// Back up the database file before the app opens it. Keeps the last N copies.
+// Runs on every launch so a non-technical user never has to remember to do it.
+function backupDatabase(appDataPath) {
+  try {
+    const dbFile = path.join(appDataPath, 'wan_advertising.db');
+    if (!fs.existsSync(dbFile)) return; // nothing to back up yet (first run)
 
-  for (const candidate of candidates) {
-    try {
-      if (candidate === 'node') return 'node'; // will fail at spawn if not in PATH
-      if (fs.existsSync(candidate)) return candidate;
-    } catch {}
+    const backupDir = path.join(appDataPath, 'backups');
+    if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
+
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    fs.copyFileSync(dbFile, path.join(backupDir, `wan_advertising_${stamp}.db`));
+    log(`[Electron] Database backed up (${stamp})`);
+
+    // Retention: keep only the 10 most recent backups
+    const KEEP = 10;
+    const backups = fs.readdirSync(backupDir)
+      .filter((f) => f.startsWith('wan_advertising_') && f.endsWith('.db'))
+      .sort(); // ISO timestamps sort chronologically
+    for (const old of backups.slice(0, Math.max(0, backups.length - KEEP))) {
+      try { fs.unlinkSync(path.join(backupDir, old)); } catch {}
+    }
+  } catch (err) {
+    // A backup failure must never stop the app from starting.
+    log(`[Electron] Backup skipped: ${err.message}`);
   }
-  return 'node'; // fallback
 }
 
 // Port configuration
@@ -84,6 +90,9 @@ async function startBackend() {
     fs.mkdirSync(appDataPath, { recursive: true });
   }
 
+  // Automatic safety backup before the database is opened for writing.
+  backupDatabase(appDataPath);
+
   // Correctly resolve backend path for both packaged and dev mode
   // extraResources copies backend/ to resources/backend/ (not inside asar)
   let backendDir;
@@ -103,13 +112,18 @@ async function startBackend() {
   log(`[Electron] node_modules exists: ${fs.existsSync(nodeModulesPath)}`);
   log(`[Electron] better-sqlite3 exists: ${fs.existsSync(path.join(nodeModulesPath, 'better-sqlite3'))}`);
 
-  const nodeExe = findNodeExecutable();
-  log(`[Electron] Using node: ${nodeExe}`);
+  // Run the backend on Electron's OWN bundled Node runtime via ELECTRON_RUN_AS_NODE.
+  // This is the key fix: the client machine does NOT need Node.js installed, and the
+  // backend runs on the exact same ABI that better-sqlite3 was compiled for (electron),
+  // eliminating the "compiled against a different Node.js version" crash.
+  const nodeExe = process.execPath;
+  log(`[Electron] Using bundled runtime as node: ${nodeExe}`);
 
   backendProcess = spawn(nodeExe, [backendPath], {
     cwd: backendDir,
     env: {
       ...process.env,
+      ELECTRON_RUN_AS_NODE: '1',
       APP_USER_DATA: appDataPath,
       PORT: PORT.toString(),
     },
@@ -131,7 +145,13 @@ async function startBackend() {
     log(`[Electron] Backend exited: code=${code} signal=${signal}`);
     if (code !== 0 && mainWindow) {
       log('[Electron] Backend crashed — showing error page');
-      mainWindow.loadURL(`data:text/html,<h2>Backend crashed (code ${code})</h2><p>Check log: ${getLogPath()}</p>`);
+      const friendly = encodeURIComponent(`
+        <div style="font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:12vh auto;text-align:center;color:#1a1c1c">
+          <h2 style="margin-bottom:8px">The app couldn't finish starting</h2>
+          <p style="color:#555;line-height:1.5">Please close this window and open <b>WAN Advertising Finance Tracker</b> again. Your saved data is safe.</p>
+          <p style="color:#999;font-size:12px;margin-top:24px">If it keeps happening, contact support. (Error code ${code})</p>
+        </div>`);
+      mainWindow.loadURL(`data:text/html,${friendly}`);
     }
   });
 
@@ -156,8 +176,10 @@ async function createWindow() {
   console.log(`[Electron] Loading URL: ${url}`);
   mainWindow.loadURL(url);
 
-  // Open DevTools to see console output
-  mainWindow.webContents.openDevTools();
+  // Only open DevTools during development — never in the packaged client build.
+  if (!app.isPackaged) {
+    mainWindow.webContents.openDevTools();
+  }
 
   mainWindow.on('closed', () => {
     mainWindow = null;

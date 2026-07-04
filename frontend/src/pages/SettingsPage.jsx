@@ -243,14 +243,14 @@ export default function SettingsPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-full">
-        <div className="text-gray-500">{t('common.loading')}</div>
+        <div className="text-on-surface-variant">{t('common.loading')}</div>
       </div>
     );
   }
 
   return (
     <div className="p-6 max-w-6xl mx-auto">
-      <h1 className="text-3xl font-bold mb-8 text-gray-800">
+      <h1 className="text-3xl font-bold mb-8 text-on-surface">
         {t('nav.settings')}
       </h1>
 
@@ -261,13 +261,13 @@ export default function SettingsPage() {
       )}
 
       {/* Tabs */}
-      <div className="flex gap-4 mb-6 border-b border-gray-200">
+      <div className="flex gap-4 mb-6 border-b border-outline-variant">
         <button
           onClick={() => setTab('backup')}
           className={`px-4 py-2 font-semibold transition ${
             tab === 'backup'
               ? 'text-blue-600 border-b-2 border-blue-600'
-              : 'text-gray-600 hover:text-gray-800'
+              : 'text-on-surface-variant hover:text-on-surface'
           }`}
         >
           {t('settings.backup_restore')}
@@ -277,7 +277,7 @@ export default function SettingsPage() {
           className={`px-4 py-2 font-semibold transition ${
             tab === 'categories'
               ? 'text-blue-600 border-b-2 border-blue-600'
-              : 'text-gray-600 hover:text-gray-800'
+              : 'text-on-surface-variant hover:text-on-surface'
           }`}
         >
           {t('settings.categories')}
@@ -287,7 +287,7 @@ export default function SettingsPage() {
           className={`px-4 py-2 font-semibold transition ${
             tab === 'appearance'
               ? 'text-blue-600 border-b-2 border-blue-600'
-              : 'text-gray-600 hover:text-gray-800'
+              : 'text-on-surface-variant hover:text-on-surface'
           }`}
         >
           {t('settings.appearance')}
@@ -298,26 +298,26 @@ export default function SettingsPage() {
       {tab === 'backup' && (
         <div className="space-y-6">
           {/* Database Info Card */}
-          <div className="bg-white rounded-lg shadow p-6 mb-6">
-            <h2 className="text-xl font-semibold mb-4 text-gray-700">
+          <div className="bg-surface-bright rounded-lg shadow p-6 mb-6">
+            <h2 className="text-xl font-semibold mb-4 text-on-surface">
               {t('settings.database_info')}
             </h2>
             <div className="space-y-3">
               <div className="flex justify-between">
-                <span className="text-gray-600">{t('settings.db_path')}:</span>
-                <span className="text-gray-900 font-mono text-sm">
+                <span className="text-on-surface-variant">{t('settings.db_path')}:</span>
+                <span className="text-on-surface font-mono text-sm">
                   {info?.database?.path}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-600">{t('settings.db_size')}:</span>
-                <span className="text-gray-900">
+                <span className="text-on-surface-variant">{t('settings.db_size')}:</span>
+                <span className="text-on-surface">
                   {info?.database?.sizeFormatted}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-600">{t('settings.last_modified')}:</span>
-                <span className="text-gray-900">
+                <span className="text-on-surface-variant">{t('settings.last_modified')}:</span>
+                <span className="text-on-surface">
                   {info?.database?.lastModified
                     ? new Date(info.database.lastModified).toLocaleDateString()
                     : 'N/A'}
@@ -327,8 +327,8 @@ export default function SettingsPage() {
           </div>
 
           {/* Records Count Card */}
-          <div className="bg-white rounded-lg shadow p-6 mb-6">
-            <h2 className="text-xl font-semibold mb-4 text-gray-700">
+          <div className="bg-surface-bright rounded-lg shadow p-6 mb-6">
+            <h2 className="text-xl font-semibold mb-4 text-on-surface">
               {t('settings.records_count')}
             </h2>
             <div className="grid grid-cols-3 gap-4">
@@ -336,7 +336,7 @@ export default function SettingsPage() {
                 <div className="text-3xl font-bold text-blue-600">
                   {info?.records?.transactions}
                 </div>
-                <div className="text-sm text-gray-600">
+                <div className="text-sm text-on-surface-variant">
                   {t('common.transactions')}
                 </div>
               </div>
@@ -344,13 +344,13 @@ export default function SettingsPage() {
                 <div className="text-3xl font-bold text-green-600">
                   {info?.records?.staff}
                 </div>
-                <div className="text-sm text-gray-600">{t('common.staff')}</div>
+                <div className="text-sm text-on-surface-variant">{t('common.staff')}</div>
               </div>
               <div className="text-center">
                 <div className="text-3xl font-bold text-purple-600">
                   {info?.records?.statements}
                 </div>
-                <div className="text-sm text-gray-600">
+                <div className="text-sm text-on-surface-variant">
                   {t('common.statements')}
                 </div>
               </div>
@@ -358,13 +358,13 @@ export default function SettingsPage() {
           </div>
 
           {/* Backup & Restore Card */}
-          <div className="bg-white rounded-lg shadow p-6 mb-6">
-            <h2 className="text-xl font-semibold mb-4 text-gray-700">
+          <div className="bg-surface-bright rounded-lg shadow p-6 mb-6">
+            <h2 className="text-xl font-semibold mb-4 text-on-surface">
               {t('settings.backup_restore')}
             </h2>
             <div className="space-y-4">
               <div>
-                <p className="text-sm text-gray-600 mb-3">
+                <p className="text-sm text-on-surface-variant mb-3">
                   {t('settings.backup_desc')}
                 </p>
                 <button
@@ -375,7 +375,7 @@ export default function SettingsPage() {
                 </button>
               </div>
               <div className="border-t pt-4">
-                <p className="text-sm text-gray-600 mb-3">
+                <p className="text-sm text-on-surface-variant mb-3">
                   {t('settings.restore_desc')}
                 </p>
                 <label className="inline-block">
@@ -390,7 +390,7 @@ export default function SettingsPage() {
                   </span>
                 </label>
                 {restoreFile && (
-                  <span className="ml-3 text-sm text-gray-600">
+                  <span className="ml-3 text-sm text-on-surface-variant">
                     {restoreFile.name}
                   </span>
                 )}
@@ -399,22 +399,22 @@ export default function SettingsPage() {
           </div>
 
           {/* App Info Card */}
-          <div className="bg-white rounded-lg shadow p-6">
-            <h2 className="text-xl font-semibold mb-4 text-gray-700">
+          <div className="bg-surface-bright rounded-lg shadow p-6">
+            <h2 className="text-xl font-semibold mb-4 text-on-surface">
               {t('settings.app_info')}
             </h2>
             <div className="space-y-3">
               <div className="flex justify-between">
-                <span className="text-gray-600">{t('settings.version')}:</span>
-                <span className="text-gray-900">{info?.app?.version}</span>
+                <span className="text-on-surface-variant">{t('settings.version')}:</span>
+                <span className="text-on-surface">{info?.app?.version}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-600">Node Version:</span>
-                <span className="text-gray-900">{info?.app?.nodeVersion}</span>
+                <span className="text-on-surface-variant">Node Version:</span>
+                <span className="text-on-surface">{info?.app?.nodeVersion}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-600">{t('settings.timestamp')}:</span>
-                <span className="text-gray-900 text-sm">
+                <span className="text-on-surface-variant">{t('settings.timestamp')}:</span>
+                <span className="text-on-surface text-sm">
                   {info?.app?.timestamp
                     ? new Date(info.app.timestamp).toLocaleString()
                     : 'N/A'}
@@ -429,9 +429,9 @@ export default function SettingsPage() {
       {tab === 'categories' && (
         <div className="space-y-6">
           {/* Categories Section */}
-          <div className="bg-white rounded-lg shadow p-6">
+          <div className="bg-surface-bright rounded-lg shadow p-6">
             <div className="flex justify-between items-center mb-4">
-              <h2 className="text-xl font-semibold text-gray-700">
+              <h2 className="text-xl font-semibold text-on-surface">
                 {t('settings.categories')}
               </h2>
               <button
@@ -443,11 +443,11 @@ export default function SettingsPage() {
             </div>
 
             {categories.length === 0 ? (
-              <p className="text-gray-500">{t('common.noRecords')}</p>
+              <p className="text-on-surface-variant">{t('common.noRecords')}</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead className="bg-gray-50 border-b">
+                  <thead className="bg-surface-container-low border-b">
                     <tr>
                       <th className="px-4 py-2 text-left">{t('settings.categoryName')}</th>
                       <th className="px-4 py-2 text-left">{t('settings.color')}</th>
@@ -459,7 +459,7 @@ export default function SettingsPage() {
                   </thead>
                   <tbody>
                     {categories.map((cat) => (
-                      <tr key={cat.id} className="border-b hover:bg-gray-50">
+                      <tr key={cat.id} className="border-b hover:bg-surface-container-low">
                         <td className="px-4 py-2 font-medium">{cat.category_name}</td>
                         <td className="px-4 py-2">
                           <div className="flex items-center gap-2">
@@ -478,7 +478,7 @@ export default function SettingsPage() {
                           {cat.is_active ? (
                             <span className="text-green-600">Active</span>
                           ) : (
-                            <span className="text-gray-400">Inactive</span>
+                            <span className="text-on-surface-variant">Inactive</span>
                           )}
                         </td>
                         <td className="px-4 py-2 text-center space-x-2">
@@ -504,9 +504,9 @@ export default function SettingsPage() {
           </div>
 
           {/* Rules Section */}
-          <div className="bg-white rounded-lg shadow p-6">
+          <div className="bg-surface-bright rounded-lg shadow p-6">
             <div className="flex justify-between items-center mb-4">
-              <h2 className="text-xl font-semibold text-gray-700">
+              <h2 className="text-xl font-semibold text-on-surface">
                 {t('settings.rules')}
               </h2>
               <button
@@ -519,11 +519,11 @@ export default function SettingsPage() {
             </div>
 
             {rules.length === 0 ? (
-              <p className="text-gray-500">{t('settings.noRules')}</p>
+              <p className="text-on-surface-variant">{t('settings.noRules')}</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead className="bg-gray-50 border-b">
+                  <thead className="bg-surface-container-low border-b">
                     <tr>
                       <th className="px-4 py-2 text-left">{t('settings.keyword')}</th>
                       <th className="px-4 py-2 text-left">{t('common.categories')}</th>
@@ -533,7 +533,7 @@ export default function SettingsPage() {
                   </thead>
                   <tbody>
                     {rules.map((rule) => (
-                      <tr key={rule.id} className="border-b hover:bg-gray-50">
+                      <tr key={rule.id} className="border-b hover:bg-surface-container-low">
                         <td className="px-4 py-2 font-mono text-xs">{rule.keyword}</td>
                         <td className="px-4 py-2">{rule.category_name}</td>
                         <td className="px-4 py-2 text-center">{rule.priority}</td>
@@ -598,7 +598,7 @@ export default function SettingsPage() {
       {/* Category Form Modal */}
       {showCategoryForm && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6 max-w-md w-full mx-4">
+          <div className="bg-surface-bright rounded-lg p-6 max-w-md w-full mx-4">
             <h3 className="text-lg font-semibold mb-4">
               {editingCategory ? t('settings.editCategory') : t('settings.addCategory')}
             </h3>
@@ -610,7 +610,7 @@ export default function SettingsPage() {
                 onChange={(e) =>
                   setCategoryForm({ ...categoryForm, category_name: e.target.value })
                 }
-                className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full px-3 py-2 border border-outline rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
               <input
                 type="text"
@@ -619,7 +619,7 @@ export default function SettingsPage() {
                 onChange={(e) =>
                   setCategoryForm({ ...categoryForm, description: e.target.value })
                 }
-                className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full px-3 py-2 border border-outline rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
               <div className="flex gap-2 items-center">
                 <input
@@ -628,7 +628,7 @@ export default function SettingsPage() {
                   onChange={(e) =>
                     setCategoryForm({ ...categoryForm, color_code: e.target.value })
                   }
-                  className="w-12 h-10 cursor-pointer rounded border border-gray-300"
+                  className="w-12 h-10 cursor-pointer rounded border border-outline"
                 />
                 <input
                   type="text"
@@ -637,7 +637,7 @@ export default function SettingsPage() {
                     setCategoryForm({ ...categoryForm, color_code: e.target.value })
                   }
                   placeholder="#CCCCCC"
-                  className="flex-1 px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono text-sm"
+                  className="flex-1 px-3 py-2 border border-outline rounded focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono text-sm"
                 />
               </div>
               <label className="flex items-center gap-2">
@@ -658,7 +658,7 @@ export default function SettingsPage() {
             <div className="flex justify-end gap-3 mt-6">
               <button
                 onClick={() => setShowCategoryForm(false)}
-                className="px-4 py-2 border border-gray-300 rounded hover:bg-gray-50"
+                className="px-4 py-2 border border-outline rounded hover:bg-surface-container-low"
               >
                 {t('common.cancel')}
               </button>
@@ -677,7 +677,7 @@ export default function SettingsPage() {
       {/* Rule Form Modal */}
       {showRuleForm && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6 max-w-md w-full mx-4">
+          <div className="bg-surface-bright rounded-lg p-6 max-w-md w-full mx-4">
             <h3 className="text-lg font-semibold mb-4">
               {editingRule ? t('settings.editRule') : t('settings.addRule')}
             </h3>
@@ -692,14 +692,14 @@ export default function SettingsPage() {
                     keyword: e.target.value.toUpperCase(),
                   })
                 }
-                className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                className="w-full px-3 py-2 border border-outline rounded focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
               />
               <select
                 value={ruleForm.category_id}
                 onChange={(e) =>
                   setRuleForm({ ...ruleForm, category_id: parseInt(e.target.value) })
                 }
-                className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full px-3 py-2 border border-outline rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">{t('common.selectCategory')}</option>
                 {categories.map((cat) => (
@@ -709,7 +709,7 @@ export default function SettingsPage() {
                 ))}
               </select>
               <div>
-                <label className="text-sm text-gray-600 block mb-2">
+                <label className="text-sm text-on-surface-variant block mb-2">
                   {t('settings.priority')}: {ruleForm.priority}
                 </label>
                 <input
@@ -727,7 +727,7 @@ export default function SettingsPage() {
             <div className="flex justify-end gap-3 mt-6">
               <button
                 onClick={() => setShowRuleForm(false)}
-                className="px-4 py-2 border border-gray-300 rounded hover:bg-gray-50"
+                className="px-4 py-2 border border-outline rounded hover:bg-surface-container-low"
               >
                 {t('common.cancel')}
               </button>

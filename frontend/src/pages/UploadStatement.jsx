@@ -196,7 +196,7 @@ export default function UploadStatement() {
     return (
       <div className="max-w-2xl mx-auto space-y-6">
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-surface-container rounded-lg border-2 border-warning p-6 max-w-md">
+          <div className="bg-surface-container rounded-lg border-2 border-outline p-6 max-w-md">
             <p className="text-headline-sm font-headline text-on-surface mb-4">
               {t('uploadStatement.duplicateWarning')}
             </p>
@@ -316,7 +316,7 @@ export default function UploadStatement() {
           <div className="flex items-center justify-between mb-4">
             <p className="text-headline-sm font-headline">{t('uploadStatement.recentlyUploaded')}</p>
             {recentStatements.filter(s => !(reconStatus.get(s.id) ?? true)).length > 0 && (
-              <span className="text-body-sm text-red-600 font-semibold">
+              <span className="text-body-sm text-red-600 dark:text-red-400 font-semibold">
                 {recentStatements.filter(s => !(reconStatus.get(s.id) ?? true)).length} statement(s) need attention
               </span>
             )}
@@ -324,15 +324,15 @@ export default function UploadStatement() {
 
           {/* Re-parse result banner */}
           {reparseResult && (
-            <div className={`mb-4 px-4 py-3 rounded border-2 ${reparseResult.error ? 'bg-red-50 border-red-400' : 'bg-green-50 border-green-400'}`}>
+            <div className={`mb-4 px-4 py-3 rounded border-2 ${reparseResult.error ? 'bg-red-50 dark:bg-red-500/10 border-red-400 dark:border-red-700' : 'bg-green-50 dark:bg-green-500/10 border-green-400 dark:border-green-700'}`}>
               {reparseResult.error ? (
-                <p className="text-body-sm text-red-700 font-semibold">❌ {reparseResult.error}</p>
+                <p className="text-body-sm text-red-700 dark:text-red-300 font-semibold">❌ {reparseResult.error}</p>
               ) : (
                 <div>
-                  <p className="text-body-sm font-semibold text-green-800">
+                  <p className="text-body-sm font-semibold text-green-800 dark:text-green-300">
                     ✅ Re-parse complete — {reparseResult.stmt.month_year} ({reparseResult.stmt.bank_name})
                   </p>
-                  <p className="text-body-sm text-green-700 mt-0.5">
+                  <p className="text-body-sm text-green-700 dark:text-green-400 mt-0.5">
                     {reparseResult.updated} corrected · {reparseResult.inserted} new · {reparseResult.unchanged} unchanged
                   </p>
                 </div>
@@ -358,15 +358,15 @@ export default function UploadStatement() {
                   return (
                     <tr
                       key={stmt.id}
-                      className={`border-t border-on-surface ${isReconciled ? 'hover:bg-surface-container-low' : 'bg-red-50 hover:bg-red-100'}`}
+                      className={`border-t border-on-surface ${isReconciled ? 'hover:bg-surface-container-low' : 'bg-red-50 dark:bg-red-500/10 hover:bg-red-100 dark:hover:bg-red-500/20'}`}
                     >
                       <td className="px-4 py-2">
                         {isReconciled ? (
-                          <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-green-100 text-green-700 border border-green-300">
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-primary-container text-on-primary-container border border-primary">
                             ✅ OK
                           </span>
                         ) : (
-                          <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-red-100 text-red-700 border border-red-400">
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-error-container text-on-error-container border border-error">
                             ❌ Failed
                           </span>
                         )}
@@ -383,8 +383,8 @@ export default function UploadStatement() {
                           disabled={reparsingId === stmt.id}
                           className={`text-body-xs px-3 py-1 border-2 rounded transition-colors disabled:opacity-50
                             ${!isReconciled
-                              ? 'border-red-500 text-red-600 hover:bg-red-100'
-                              : 'border-primary text-primary hover:bg-primary-container'
+                              ? 'border-red-500 dark:border-red-400 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/10'
+                              : 'border-primary text-primary hover:bg-primary-container hover:text-on-primary-container'
                             }`}
                         >
                           {reparsingId === stmt.id ? 'Re-parsing…' : '↺ Re-parse'}

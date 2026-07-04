@@ -4,6 +4,7 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, BarChart, Bar, XAxis
 import { useNavigate } from 'react-router-dom';
 import { getDashboard } from '../services/api';
 import { useAppContext } from '../App';
+import { useTheme } from '../contexts/ThemeContext';
 
 const CHART_COLORS = [
   '#FF6B6B', '#4ECDC4', '#FFE66D', '#95E1D3', '#F38181',
@@ -14,6 +15,7 @@ const CHART_COLORS = [
 export default function Dashboard() {
   const { t } = useTranslation();
   const { selectedMonth, selectedYear, refreshKey } = useAppContext();
+  const { isDark } = useTheme();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
@@ -40,13 +42,13 @@ export default function Dashboard() {
     return (
       <div className="flex flex-col items-center justify-center h-64 gap-6">
         <div className="text-center">
-          <p className="text-headline-md font-headline text-on-surface mb-2">{t('common.error')}</p>
+          <p className="text-headline-md font-headline text-on-surface mb-2">{t('dashboard.emptyTitle')}</p>
           <p className="text-body-lg text-on-surface-variant">
-            {t('nav.payroll')} to get started.
+            {t('dashboard.emptyDesc')}
           </p>
         </div>
         <button onClick={() => navigate('/upload')} className="btn-primary">
-          {t('nav.finance')}
+          {t('uploadStatement.title')}
         </button>
       </div>
     );
@@ -64,6 +66,12 @@ export default function Dashboard() {
       value: c.total_amount,
       color: c.color_code || CHART_COLORS[i % CHART_COLORS.length],
     }));
+
+  // Recharts renders SVG <text>/<line> that don't inherit CSS text color,
+  // so axis/grid/stroke colors must be passed explicitly per theme.
+  const axisColor = isDark ? '#c3caac' : '#434933';   // on-surface-variant
+  const gridColor = isDark ? '#323536' : '#dadada';   // surface line
+  const sliceStroke = isDark ? '#1d2021' : '#1a1c1c'; // gap = card bg
 
   return (
     <div className="space-y-6">
@@ -136,7 +144,7 @@ export default function Dashboard() {
                     innerRadius={60}
                     outerRadius={110}
                     dataKey="value"
-                    stroke="#1a1c1c"
+                    stroke={sliceStroke}
                     strokeWidth={2}
                   >
                     {pieData.map((entry, idx) => (
@@ -181,13 +189,19 @@ export default function Dashboard() {
             <div className="h-[380px]">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={pieData} layout="vertical" margin={{ left: 20, right: 20 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#dadada" />
-                  <XAxis type="number" tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
+                  <XAxis
+                    type="number"
+                    tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`}
+                    stroke={axisColor}
+                    tick={{ fontSize: 11, fill: axisColor }}
+                  />
                   <YAxis
                     dataKey="name"
                     type="category"
                     width={110}
-                    tick={{ fontSize: 11, fontFamily: '"Plus Jakarta Sans"' }}
+                    stroke={axisColor}
+                    tick={{ fontSize: 11, fontFamily: '"Plus Jakarta Sans"', fill: axisColor }}
                   />
                   <Tooltip
                     formatter={(value) => formatRM(value)}
@@ -199,7 +213,7 @@ export default function Dashboard() {
                       fontSize: '13px',
                     }}
                   />
-                  <Bar dataKey="value" stroke="#1a1c1c" strokeWidth={1}>
+                  <Bar dataKey="value" stroke={sliceStroke} strokeWidth={1}>
                     {pieData.map((entry, idx) => (
                       <Cell key={idx} fill={entry.color} />
                     ))}
@@ -241,7 +255,7 @@ export default function Dashboard() {
                   <td className="table-cell whitespace-nowrap">{tx.transaction_date}</td>
                   <td className="table-cell max-w-[200px] truncate">{tx.merchant_name}</td>
                   <td className="table-cell">
-                    <span className={`badge ${tx.transaction_type === 'CREDIT' ? 'bg-[#C8E6C9]' : 'bg-[#ffdad6]'}`}>
+                    <span className={`badge ${tx.transaction_type === 'CREDIT' ? 'bg-primary-container text-on-primary-container' : 'bg-error-container text-on-error-container'}`}>
                       {tx.transaction_type}
                     </span>
                   </td>

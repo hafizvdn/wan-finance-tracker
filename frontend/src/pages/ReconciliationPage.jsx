@@ -61,13 +61,13 @@ export default function ReconciliationPage() {
           <p className="text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider">Total Statements</p>
           <p className="text-headline-md font-mono font-bold mt-1">{data.length}</p>
         </div>
-        <div className="card py-4 text-center border-2 border-green-400 bg-green-50">
-          <p className="text-[11px] font-semibold text-green-700 uppercase tracking-wider">Reconciled</p>
-          <p className="text-headline-md font-mono font-bold mt-1 text-green-600">{passed}</p>
+        <div className="card py-4 text-center border-2 border-green-400 dark:border-green-700 bg-green-50 dark:bg-green-500/10">
+          <p className="text-[11px] font-semibold text-green-700 dark:text-green-300 uppercase tracking-wider">Reconciled</p>
+          <p className="text-headline-md font-mono font-bold mt-1 text-green-600 dark:text-green-400">{passed}</p>
         </div>
-        <div className={`card py-4 text-center border-2 ${failed > 0 ? 'border-red-400 bg-red-50' : 'border-outline'}`}>
-          <p className={`text-[11px] font-semibold uppercase tracking-wider ${failed > 0 ? 'text-red-700' : 'text-on-surface-variant'}`}>Failed</p>
-          <p className={`text-headline-md font-mono font-bold mt-1 ${failed > 0 ? 'text-red-600' : 'text-on-surface'}`}>{failed}</p>
+        <div className={`card py-4 text-center border-2 ${failed > 0 ? 'border-red-400 dark:border-red-700 bg-red-50 dark:bg-red-500/10' : 'border-outline'}`}>
+          <p className={`text-[11px] font-semibold uppercase tracking-wider ${failed > 0 ? 'text-red-700 dark:text-red-300' : 'text-on-surface-variant'}`}>Failed</p>
+          <p className={`text-headline-md font-mono font-bold mt-1 ${failed > 0 ? 'text-red-600 dark:text-red-400' : 'text-on-surface'}`}>{failed}</p>
         </div>
       </div>
 
@@ -86,12 +86,12 @@ export default function ReconciliationPage() {
           return (
             <div
               key={stmt.id}
-              className={`card p-0 overflow-hidden border-2 ${stmt.is_reconciled ? 'border-green-400' : 'border-red-400'}`}
+              className={`card p-0 overflow-hidden border-2 ${stmt.is_reconciled ? 'border-green-400 dark:border-green-700' : 'border-red-400 dark:border-red-700'}`}
             >
               {/* Statement row — always visible */}
               <div
                 className={`flex items-center gap-4 px-5 py-4 cursor-pointer transition-colors
-                  ${stmt.is_reconciled ? 'bg-green-50 hover:bg-green-100' : 'bg-red-50 hover:bg-red-100'}`}
+                  ${stmt.is_reconciled ? 'bg-green-50 dark:bg-green-500/10 hover:bg-green-100 dark:hover:bg-green-500/20' : 'bg-red-50 dark:bg-red-500/10 hover:bg-red-100 dark:hover:bg-red-500/20'}`}
                 onClick={() => toggleExpand(stmt.id)}
               >
                 {/* Status icon */}
@@ -116,19 +116,19 @@ export default function ReconciliationPage() {
                 <div className="hidden md:flex items-center gap-6 flex-shrink-0 text-right">
                   <div>
                     <p className="text-body-xs text-on-surface-variant">Transactions</p>
-                    <p className={`text-body-md font-semibold ${diff.count_match ? 'text-green-600' : 'text-red-600'}`}>
+                    <p className={`text-body-md font-semibold ${diff.count_match ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
                       {system.total} / {bank.total}
                     </p>
                   </div>
                   <div>
                     <p className="text-body-xs text-on-surface-variant">Debits</p>
-                    <p className={`text-body-md font-mono font-semibold ${diff.debits_match ? 'text-green-600' : 'text-red-600'}`}>
+                    <p className={`text-body-md font-mono font-semibold ${diff.debits_match ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
                       {fmt(system.debits)}
                     </p>
                   </div>
                   <div>
                     <p className="text-body-xs text-on-surface-variant">Credits</p>
-                    <p className={`text-body-md font-mono font-semibold ${diff.credits_match ? 'text-green-600' : 'text-red-600'}`}>
+                    <p className={`text-body-md font-mono font-semibold ${diff.credits_match ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
                       {fmt(system.credits)}
                     </p>
                   </div>
@@ -138,17 +138,17 @@ export default function ReconciliationPage() {
                 {!stmt.is_reconciled && (
                   <div className="flex flex-col gap-1 flex-shrink-0">
                     {!diff.debits_match && (
-                      <span className="text-[10px] px-2 py-0.5 bg-red-200 text-red-800 rounded font-semibold">
+                      <span className="text-[10px] px-2 py-0.5 bg-error-container text-on-error-container rounded font-semibold">
                         Debit off {fmt(Math.abs(diff.debit_diff))}
                       </span>
                     )}
                     {!diff.credits_match && (
-                      <span className="text-[10px] px-2 py-0.5 bg-red-200 text-red-800 rounded font-semibold">
+                      <span className="text-[10px] px-2 py-0.5 bg-error-container text-on-error-container rounded font-semibold">
                         Credit off {fmt(Math.abs(diff.credit_diff))}
                       </span>
                     )}
                     {!diff.count_match && (
-                      <span className="text-[10px] px-2 py-0.5 bg-red-200 text-red-800 rounded font-semibold">
+                      <span className="text-[10px] px-2 py-0.5 bg-error-container text-on-error-container rounded font-semibold">
                         Count off {Math.abs(diff.count_diff)} tx
                       </span>
                     )}
@@ -239,11 +239,11 @@ export default function ReconciliationPage() {
 
 function DetailRow({ label, bank, system, diff, match }) {
   return (
-    <tr className={match ? '' : 'bg-red-50'}>
+    <tr className={match ? '' : 'bg-red-50 dark:bg-red-500/10'}>
       <td className="py-2.5 pr-4 font-medium text-on-surface">{label}</td>
       <td className="py-2.5 pr-4 text-right font-mono text-on-surface">{bank}</td>
       <td className="py-2.5 pr-4 text-right font-mono text-on-surface">{system}</td>
-      <td className="py-2.5 text-right font-mono font-semibold text-red-600">
+      <td className="py-2.5 text-right font-mono font-semibold text-red-600 dark:text-red-400">
         {diff ? `−${diff}` : <span className="text-on-surface-variant opacity-40">—</span>}
       </td>
       <td className="py-2.5 text-center text-lg">{match ? '✅' : '❌'}</td>

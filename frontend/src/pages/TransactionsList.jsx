@@ -311,24 +311,24 @@ export default function TransactionsList() {
 
       {/* Pending verification banner */}
       {pendingStatements.length > 0 && (
-        <div className="flex items-start justify-between gap-4 px-4 py-3 bg-amber-50 border-2 border-amber-400 rounded">
+        <div className="flex items-start justify-between gap-4 px-4 py-3 bg-amber-50 dark:bg-amber-500/10 border-2 border-amber-400 dark:border-amber-600/70 rounded">
           <div className="flex items-start gap-3">
-            <span className="text-amber-500 text-xl mt-0.5">⚠️</span>
+            <span className="text-amber-500 dark:text-amber-400 text-xl mt-0.5">⚠️</span>
             <div>
-              <p className="text-body-md font-semibold text-amber-800">
+              <p className="text-body-md font-semibold text-amber-800 dark:text-amber-200">
                 {pendingStatements.length} statement{pendingStatements.length > 1 ? 's' : ''} failed reconciliation — transactions hidden
               </p>
-              <p className="text-body-sm text-amber-700 mt-0.5">
+              <p className="text-body-sm text-amber-700 dark:text-amber-300 mt-0.5">
                 {pendingStatements.map((s) => `${s.month_year} (${s.bank_name})`).join(' · ')}
               </p>
-              <p className="text-body-sm text-amber-600 mt-1">
+              <p className="text-body-sm text-amber-600 dark:text-amber-300/80 mt-1">
                 Go to Compare, tick off each transaction against the PDF, then come back.
               </p>
             </div>
           </div>
           <button
             onClick={() => navigate('/compare')}
-            className="flex-shrink-0 px-4 py-2 bg-amber-400 hover:bg-amber-500 text-amber-900 font-semibold text-body-sm rounded border-2 border-amber-500 transition-colors whitespace-nowrap"
+            className="flex-shrink-0 px-4 py-2 bg-amber-400 hover:bg-amber-500 dark:bg-amber-600 dark:hover:bg-amber-500 text-amber-900 dark:text-amber-50 font-semibold text-body-sm rounded border-2 border-amber-500 transition-colors whitespace-nowrap"
           >
             Verify now →
           </button>
@@ -408,7 +408,7 @@ export default function TransactionsList() {
             {(search || filterCategory || filterStatus || filterType || showArchived) && (
               <button
                 onClick={() => { setSearch(''); setFilterCategory(''); setFilterStatus(''); setFilterType(''); setShowArchived(false); }}
-                className="text-body-sm text-red-600 hover:underline"
+                className="text-body-sm text-red-600 dark:text-red-400 hover:underline"
               >
                 Clear all
               </button>
@@ -441,7 +441,7 @@ export default function TransactionsList() {
           <button onClick={() => setSelected(new Set())} className="btn-secondary text-sm">
             {t('common.cancel')}
           </button>
-          <button onClick={handleBulkDelete} className="btn-secondary text-sm ml-auto !text-red-600 !border-red-600 hover:!bg-red-50">
+          <button onClick={handleBulkDelete} className="btn-secondary text-sm ml-auto !text-red-600 dark:!text-red-400 !border-red-600 dark:!border-red-400 hover:!bg-red-50 dark:hover:!bg-red-500/10">
             {t('common.delete')}
           </button>
         </div>
@@ -495,7 +495,7 @@ export default function TransactionsList() {
                   <tr
                     key={tx.id}
                     className={`cursor-pointer transition-colors ${tx.is_archived ? 'opacity-60' : ''}
-                      ${selected.has(tx.id) ? 'bg-primary-container/10' : tx.is_archived ? 'bg-gray-100' : idx % 2 === 0 ? 'bg-surface-container-low/30' : 'hover:bg-surface-container-low'}
+                      ${selected.has(tx.id) ? 'bg-primary-container/10' : tx.is_archived ? 'bg-surface-container' : idx % 2 === 0 ? 'bg-surface-container-low/30' : 'hover:bg-surface-container-low'}
                       ${selected.has(tx.id) ? '' : 'hover:bg-surface-container-low'}`}
                     onClick={() => openEdit(tx)}
                     title={tx.is_archived ? `Archived on ${new Date(tx.archived_at).toLocaleDateString()}` : ''}
@@ -513,7 +513,7 @@ export default function TransactionsList() {
                       {tx.merchant_name}
                     </td>
                     <td className="table-cell">
-                      <span className={`badge text-[11px] font-semibold ${tx.transaction_type === 'CREDIT' ? 'bg-[#C8E6C9] text-[#2E7D32]' : 'bg-[#ffdad6] text-[#C62828]'}`}>
+                      <span className={`badge text-[11px] font-semibold ${tx.transaction_type === 'CREDIT' ? 'bg-primary-container text-on-primary-container' : 'bg-error-container text-on-error-container'}`}>
                         {tx.transaction_type}
                       </span>
                     </td>
@@ -528,13 +528,13 @@ export default function TransactionsList() {
                     </td>
                     <td className="table-cell">
                       {tx.is_archived ? (
-                        <span className="badge bg-gray-300 text-gray-700 text-[11px] font-semibold">🗂️ ARCHIVED</span>
+                        <span className="badge bg-secondary-container text-on-secondary-container text-[11px] font-semibold">🗂️ ARCHIVED</span>
                       ) : (
                         <StatusBadge status={tx.status} />
                       )}
                     </td>
                     <td className={`table-cell text-right font-bold whitespace-nowrap text-body-md ${
-                      tx.transaction_type === 'CREDIT' ? 'text-[#2E7D32]' : 'text-[#C62828]'
+                      tx.transaction_type === 'CREDIT' ? 'text-green-700 dark:text-green-400' : 'text-red-600 dark:text-red-400'
                     }`}>
                       {formatRM(tx.amount)}
                     </td>
@@ -589,14 +589,14 @@ export default function TransactionsList() {
 
       {/* Edit Modal */}
       {editingTx && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
           <div
-            className={`card relative w-full max-w-2xl mx-4 border-2 flex flex-col max-h-[88vh] ${editingTx.is_archived ? 'border-gray-400 bg-gray-50' : ''}`}
+            className={`card relative w-full max-w-2xl mx-4 border-2 flex flex-col max-h-[88vh] ${editingTx.is_archived ? 'border-outline bg-surface-container-low' : ''}`}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Archived Banner */}
             {editingTx.is_archived && (
-              <div className="bg-gray-300 text-gray-700 px-4 py-3 mb-4 flex items-center gap-2 font-semibold text-sm">
+              <div className="bg-secondary-container text-on-secondary-container px-4 py-3 mb-4 flex items-center gap-2 font-semibold text-sm">
                 <span>🗂️</span>
                 <span>{t('common.archived')} ({t('transactionsList.archivedOn')} {new Date(editingTx.archived_at).toLocaleDateString()})</span>
               </div>
@@ -612,7 +612,7 @@ export default function TransactionsList() {
 
             {/* Amount + date header */}
             <div className="flex items-start gap-4 mb-4">
-              <div className={`text-headline-md font-mono font-bold ${editingTx.transaction_type === 'CREDIT' ? 'text-green-600' : 'text-red-600'}`}>
+              <div className={`text-headline-md font-mono font-bold ${editingTx.transaction_type === 'CREDIT' ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
                 {editingTx.transaction_type === 'CREDIT' ? '+' : '−'}{formatRM(editingTx.amount)}
               </div>
               <div className="flex-1 min-w-0">
@@ -665,7 +665,7 @@ export default function TransactionsList() {
                 <button
                   onClick={handleRestore}
                   disabled={saving}
-                  className={`btn-secondary !text-green-600 !border-green-600 hover:!bg-green-50 px-4 ${saving ? 'opacity-50' : ''}`}
+                  className={`btn-secondary !text-green-600 dark:!text-green-400 !border-green-600 dark:!border-green-400 hover:!bg-green-50 dark:hover:!bg-green-500/10 px-4 ${saving ? 'opacity-50' : ''}`}
                   title={t('reconciliation.title')}
                 >
                   ↻ {t('common.restore')}
@@ -674,7 +674,7 @@ export default function TransactionsList() {
                 <button
                   onClick={handleDelete}
                   disabled={saving}
-                  className={`btn-secondary !text-red-500 !border-red-500 hover:!bg-red-50 px-4 ${saving ? 'opacity-50' : ''}`}
+                  className={`btn-secondary !text-red-500 dark:!text-red-400 !border-red-500 dark:!border-red-400 hover:!bg-red-50 dark:hover:!bg-red-500/10 px-4 ${saving ? 'opacity-50' : ''}`}
                   title="Archive Transaction"
                 >
                   🗑️ {t('common.delete')}
@@ -725,12 +725,12 @@ function DetailRow({ label, value }) {
 
 function StatusBadge({ status }) {
   const styles = {
-    CATEGORIZED: 'bg-[#C8E6C9] text-[#1b5e20]',
-    UNCATEGORIZED: 'bg-[#fff3e0] text-[#e65100]',
-    FLAGGED: 'bg-[#ffdad6] text-[#93000a]',
+    CATEGORIZED: 'bg-primary-container text-on-primary-container',
+    UNCATEGORIZED: 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200',
+    FLAGGED: 'bg-error-container text-on-error-container',
   };
   return (
-    <span className={`badge text-[11px] ${styles[status] || 'bg-surface-container-high'}`}>
+    <span className={`badge text-[11px] ${styles[status] || 'bg-surface-container-high text-on-surface-variant'}`}>
       {status}
     </span>
   );

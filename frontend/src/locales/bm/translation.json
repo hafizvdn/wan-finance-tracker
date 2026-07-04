@@ -206,7 +206,9 @@
     "merchant": "Pedagang",
     "type": "Jenis",
     "category": "Kategori",
-    "noTransactionsFound": "Tiada urus niaga dijumpai."
+    "noTransactionsFound": "Tiada urus niaga dijumpai.",
+    "emptyTitle": "Tiada data lagi",
+    "emptyDesc": "Muat naik penyata bank pertama anda untuk bermula."
   },
   "uploadStatement": {
     "title": "Muat Naik Penyata",

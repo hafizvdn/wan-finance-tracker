@@ -206,7 +206,9 @@
     "merchant": "Merchant",
     "type": "Type",
     "category": "Category",
-    "noTransactionsFound": "No transactions found."
+    "noTransactionsFound": "No transactions found.",
+    "emptyTitle": "No data yet",
+    "emptyDesc": "Upload your first bank statement to get started."
   },
   "uploadStatement": {
     "title": "Upload Statement",

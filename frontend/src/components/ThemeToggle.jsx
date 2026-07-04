@@ -50,9 +50,8 @@ export default function ThemeToggle() {
     <button
       onClick={cycle}
       title={label}
-      className="flex items-center gap-2 px-3 py-2 border-2 border-outline dark:border-dark-outline
-        bg-surface dark:bg-dark-surface hover:bg-surface-container-low dark:hover:bg-dark-surface-high
-        text-on-surface dark:text-dark-on-surface transition-colors"
+      className="flex items-center gap-2 px-3 py-2 border-2 border-outline
+        bg-surface hover:bg-surface-container-low text-on-surface transition-colors"
     >
       <Icon className="w-4 h-4" />
     </button>
