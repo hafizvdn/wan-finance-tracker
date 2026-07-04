@@ -104,8 +104,14 @@ if (fs.existsSync(frontendDist)) {
 app.use(notFound);
 app.use(errorHandler);
 
-app.listen(PORT, '127.0.0.1', () => {
+const server = app.listen(PORT, '127.0.0.1', () => {
     console.log(`WAN Advertising server running on http://127.0.0.1:${PORT}`);
+  });
+  // Fail cleanly (one clear log line) instead of throwing an unhandled stack if
+  // the port is already taken by another copy of the app.
+  server.on('error', (err) => {
+    console.error(`Server could not start on port ${PORT}: ${err.code || err.message}`);
+    process.exit(1);
   });
 }
 

@@ -6,9 +6,34 @@ const fs = require('fs');
 let mainWindow = null;
 let backendProcess = null;
 
-// Log to userData (always writable, works in packaged app)
+// Only allow ONE copy of the app to run. Opening it a second time (double-click,
+// or a stale copy still running) would start a competing backend on the same port
+// and crash with EADDRINUSE. Instead, focus the window that's already open.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+}
+
+// Capture any otherwise-silent startup crash.
+process.on('uncaughtException', (err) => {
+  try { log('[FATAL] uncaughtException: ' + ((err && err.stack) || err)); } catch {}
+});
+process.on('unhandledRejection', (reason) => {
+  try { log('[FATAL] unhandledRejection: ' + ((reason && reason.stack) || reason)); } catch {}
+});
+
+// Log to userData (always writable, works in packaged app). Falls back to the
+// OS temp dir if userData can't be resolved yet, so startup errors are never lost.
 function getLogPath() {
   try { return path.join(app.getPath('userData'), 'electron-debug.log'); }
+  catch {}
+  try { return path.join(require('os').tmpdir(), 'wan-advertising-debug.log'); }
   catch { return null; }
 }
 function log(msg) {
@@ -158,6 +183,48 @@ async function startBackend() {
   return PORT;
 }
 
+// Poll the backend health endpoint until it responds, so we never load the UI
+// before the server is listening. First launch can be slow (antivirus scans the
+// freshly-installed files), so we allow a generous timeout.
+function waitForBackend(port, timeoutMs = 90000) {
+  const http = require('http');
+  const start = Date.now();
+  return new Promise((resolve) => {
+    const retry = () => {
+      if (Date.now() - start > timeoutMs) {
+        log('[Electron] Backend did not become ready within timeout');
+        return resolve(false);
+      }
+      setTimeout(attempt, 500);
+    };
+    const attempt = () => {
+      const req = http.get({ host: '127.0.0.1', port, path: '/api/health', timeout: 2000 }, (res) => {
+        res.resume();
+        if (res.statusCode === 200) {
+          log(`[Electron] Backend ready after ${Date.now() - start}ms`);
+          return resolve(true);
+        }
+        retry();
+      });
+      req.on('error', retry);
+      req.on('timeout', () => { req.destroy(); retry(); });
+    };
+    attempt();
+  });
+}
+
+// A lightweight "Starting…" page shown immediately, so the user sees something
+// friendly while the backend warms up (instead of a blank or error window).
+function splashHtml() {
+  return `data:text/html,` + encodeURIComponent(`
+    <div style="font-family:Segoe UI,Arial,sans-serif;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#faf9f5;color:#1a1c1c">
+      <div style="width:44px;height:44px;border:4px solid #d9d4c5;border-top-color:#6b7d4a;border-radius:50%;animation:spin 0.9s linear infinite"></div>
+      <p style="margin-top:20px;font-size:16px;font-weight:600">Starting WAN Advertising…</p>
+      <p style="margin-top:4px;font-size:13px;color:#777">This can take a moment the first time.</p>
+      <style>@keyframes spin{to{transform:rotate(360deg)}}</style>
+    </div>`);
+}
+
 async function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1400,
@@ -172,9 +239,9 @@ async function createWindow() {
     icon: path.join(__dirname, 'assets', 'icon.png'),
   });
 
-  const url = `http://localhost:${PORT}`;
-  console.log(`[Electron] Loading URL: ${url}`);
-  mainWindow.loadURL(url);
+  // Show the loading screen immediately; the real app is loaded once the
+  // backend is confirmed ready (see the app 'ready' handler).
+  mainWindow.loadURL(splashHtml());
 
   // Only open DevTools during development — never in the packaged client build.
   if (!app.isPackaged) {
@@ -192,12 +259,25 @@ async function createWindow() {
 
 app.on('ready', async () => {
   try {
+    log('[Electron] === app ready === userData=' + (() => { try { return app.getPath('userData'); } catch (e) { return 'ERR:' + e.message; } })());
     await startBackend();
 
-    // Wait a bit for backend to start listening
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-
+    // Open the window with the "Starting…" splash right away
     await createWindow();
+
+    // Wait until the backend is actually listening, then load the real app
+    const ready = await waitForBackend(PORT);
+    if (!mainWindow) return; // window closed while waiting
+    if (ready) {
+      mainWindow.loadURL(`http://localhost:${PORT}`);
+    } else {
+      const msg = encodeURIComponent(`
+        <div style="font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:12vh auto;text-align:center;color:#1a1c1c">
+          <h2>The app is taking longer than expected</h2>
+          <p style="color:#555;line-height:1.5">Please close this window and open <b>WAN Advertising Finance Tracker</b> again. Your saved data is safe.</p>
+        </div>`);
+      mainWindow.loadURL(`data:text/html,${msg}`);
+    }
   } catch (err) {
     log('[Electron] Failed to start app: ' + err);
     app.quit();

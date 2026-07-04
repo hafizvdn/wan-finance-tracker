@@ -1,12 +1,11 @@
 appId: com.wanadvertising.financetracker
-productName: WAN Advertising Finance Tracker
+productName: Wan Finance
 directories:
   output: dist-electron
 
 files:
   - package.json
   - electron/**/*
-  - frontend/dist/**/*
   - "!**/*.map"
 
 extraResources:
@@ -17,8 +16,14 @@ extraResources:
       - "!node_modules/.cache/**"
       - "!node_modules/.bin/**"
       - "!**/*.map"
+  # The backend runs as a separate Node process (ELECTRON_RUN_AS_NODE) and CANNOT
+  # read files inside app.asar. It serves the frontend from resources/frontend/dist
+  # (path.join(__dirname, '..', 'frontend', 'dist')), so it must live unpacked here.
+  - from: frontend/dist
+    to: frontend/dist
 
 win:
+  icon: build/icon.png
   target:
     - nsis
     - portable
@@ -28,4 +33,4 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: WAN Advertising Finance Tracker
+  shortcutName: Wan Finance

@@ -117,7 +117,10 @@ router.post('/pdf', (req, res, next) => {
     doc.moveDown(1);
 
     // --- SUMMARY ---
-    doc.fontSize(16).font('Helvetica-Bold').text('Financial Summary');
+    // Note: section titles are drawn with an explicit x (left margin) and full
+    // width, otherwise they inherit the x-position of the previous table's last
+    // cell and end up indented or pushed to the right.
+    doc.fontSize(16).font('Helvetica-Bold').text('Financial Summary', 50, doc.y, { width: 495 });
     doc.moveDown(0.5);
 
     const summaryData = [
@@ -144,36 +147,75 @@ router.post('/pdf', (req, res, next) => {
 
     // --- EXPENSE BREAKDOWN BY CATEGORY ---
     doc.moveDown(1);
-    doc.fontSize(16).font('Helvetica-Bold').text('Expense Breakdown by Category');
+    doc.fontSize(16).font('Helvetica-Bold').text('Expense Breakdown by Category', 50, doc.y, { width: 495 });
     doc.moveDown(0.5);
 
-    // Table header
+    // Build a DEBIT-only breakdown so amounts reconcile exactly to Total Expenses,
+    // plus an "Uncategorized" bucket for debits that have no category yet.
+    const totalExpenses = data.totals.total_expenses || 0;
+    const expenseMap = new Map();
+    const uncatExp = { amount: 0, count: 0 };
+    for (const tx of data.transactions) {
+      if (tx.transaction_type !== 'DEBIT') continue;
+      if (tx.category_name) {
+        const e = expenseMap.get(tx.category_name) || { amount: 0, count: 0 };
+        e.amount += tx.amount; e.count += 1;
+        expenseMap.set(tx.category_name, e);
+      } else {
+        uncatExp.amount += tx.amount; uncatExp.count += 1;
+      }
+    }
+    const expenseRows = [...expenseMap.entries()]
+      .map(([name, e]) => ({ name, ...e }))
+      .sort((a, b) => b.amount - a.amount);
+    if (uncatExp.amount > 0) expenseRows.push({ name: 'Uncategorized', ...uncatExp, isUncat: true });
+
+    const pct = (amt) => totalExpenses > 0 ? `${((amt / totalExpenses) * 100).toFixed(1)}%` : '-';
+
+    // Columns: Category | Transactions | Amount (RM) | %
+    const COL = { cat: 60, txn: 235, amt: 310, pct: 435 };
     const tableTop = doc.y;
     doc.fontSize(10).font('Helvetica-Bold');
-    doc.text('Category', 60, tableTop, { width: 200 });
-    doc.text('Transactions', 260, tableTop, { width: 80, align: 'center' });
-    doc.text('Amount (RM)', 360, tableTop, { width: 120, align: 'right' });
+    doc.text('Category', COL.cat, tableTop, { width: 175 });
+    doc.text('Transactions', COL.txn, tableTop, { width: 75, align: 'center' });
+    doc.text('Amount (RM)', COL.amt, tableTop, { width: 120, align: 'right' });
+    doc.text('%', COL.pct, tableTop, { width: 100, align: 'right' });
     doc.moveTo(50, doc.y + 3).lineTo(545, doc.y + 3).stroke('#cccccc');
     doc.moveDown(0.5);
 
     doc.font('Helvetica').fontSize(10);
-    for (const cat of data.categories) {
-      if (doc.y > 720) {
-        doc.addPage();
-      }
+    for (const row of expenseRows) {
+      const rowH = Math.max(doc.heightOfString(row.name, { width: 175 }), doc.currentLineHeight());
+      if (doc.y + rowH > 730) doc.addPage();
       const y = doc.y;
-      doc.text(cat.category_name, 60, y, { width: 200 });
-      doc.text(String(cat.count), 260, y, { width: 80, align: 'center' });
-      doc.text(formatCurrency(cat.total_amount), 360, y, { width: 120, align: 'right' });
-      doc.moveDown(0.4);
+      if (row.isUncat) doc.fillColor('#888888');
+      doc.text(row.name, COL.cat, y, { width: 175 });
+      doc.text(String(row.count), COL.txn, y, { width: 75, align: 'center' });
+      doc.text(formatCurrency(row.amount), COL.amt, y, { width: 120, align: 'right' });
+      doc.text(pct(row.amount), COL.pct, y, { width: 100, align: 'right' });
+      if (row.isUncat) doc.fillColor('#000000');
+      doc.y = y + rowH + 4;
     }
+
+    // Total row — reconciles to Total Expenses (100%)
+    const totalCount = expenseRows.reduce((s, r) => s + r.count, 0);
+    doc.moveTo(50, doc.y).lineTo(545, doc.y).stroke('#cccccc');
+    doc.moveDown(0.3);
+    const totY = doc.y;
+    doc.font('Helvetica-Bold');
+    doc.text('Total Expenses', COL.cat, totY, { width: 175 });
+    doc.text(String(totalCount), COL.txn, totY, { width: 75, align: 'center' });
+    doc.text(formatCurrency(totalExpenses), COL.amt, totY, { width: 120, align: 'right' });
+    doc.text(totalExpenses > 0 ? '100.0%' : '-', COL.pct, totY, { width: 100, align: 'right' });
+    doc.font('Helvetica');
+    doc.y = totY + doc.currentLineHeight();
 
     // --- STAFF PAYROLL SUMMARY ---
     if (data.staffPayments.length > 0) {
       doc.moveDown(1);
       if (doc.y > 650) doc.addPage();
 
-      doc.fontSize(16).font('Helvetica-Bold').text('Staff Payroll Summary');
+      doc.fontSize(16).font('Helvetica-Bold').text('Staff Payroll Summary', 50, doc.y, { width: 495 });
       doc.moveDown(0.5);
 
       const spTop = doc.y;
@@ -187,13 +229,16 @@ router.post('/pdf', (req, res, next) => {
       doc.font('Helvetica').fontSize(10);
       let totalStaff = 0;
       for (const sp of data.staffPayments) {
-        if (doc.y > 720) doc.addPage();
+        // Long staff names wrap to 2 lines; grow the row so the next name
+        // doesn't overlap the wrapped one.
+        const rowH = Math.max(doc.heightOfString(sp.staff_name, { width: 200 }), doc.currentLineHeight());
+        if (doc.y + rowH > 730) doc.addPage();
         const y = doc.y;
         doc.text(sp.staff_name, 60, y, { width: 200 });
         doc.text(String(sp.payments), 260, y, { width: 80, align: 'center' });
         doc.text(formatCurrency(sp.total_paid), 360, y, { width: 120, align: 'right' });
         totalStaff += sp.total_paid;
-        doc.moveDown(0.4);
+        doc.y = y + rowH + 4;
       }
 
       doc.moveTo(50, doc.y).lineTo(545, doc.y).stroke('#cccccc');
@@ -238,19 +283,22 @@ router.post('/pdf', (req, res, next) => {
       }
 
       const y = doc.y;
-      doc.text(tx.transaction_date, 50, y, { width: 60 });
-      doc.text((tx.merchant_name || '').substring(0, 35), 110, y, { width: 180 });
-      doc.text(tx.transaction_type, 290, y, { width: 45 });
-      doc.text((tx.category_name || 'Uncategorized').substring(0, 18), 335, y, { width: 90 });
-      doc.text(formatCurrency(tx.amount), 430, y, { width: 80, align: 'right' });
-      doc.moveDown(0.3);
+      // Fit each value to its column with an ellipsis if too long, instead of
+      // chopping at a fixed character count (which cut names off mid-word).
+      doc.text(tx.transaction_date, 50, y, { width: 60, lineBreak: false });
+      doc.text(tx.merchant_name || '', 110, y, { width: 175, lineBreak: false, ellipsis: true });
+      doc.text(tx.transaction_type, 290, y, { width: 45, lineBreak: false });
+      doc.text(tx.category_name || 'Uncategorized', 335, y, { width: 90, lineBreak: false, ellipsis: true });
+      doc.text(formatCurrency(tx.amount), 430, y, { width: 80, align: 'right', lineBreak: false });
+      doc.y = y + doc.currentLineHeight() + 2;
     }
 
     // --- FOOTER ---
     doc.moveDown(2);
     doc.fontSize(9).fillColor('#666666');
-    doc.text('This report is generated for internal use and LHDN tax compliance purposes.', { align: 'center' });
-    doc.text('WAN Advertising Sdn Bhd - All Rights Reserved', { align: 'center' });
+    doc.text('This report is generated for internal use and LHDN tax compliance purposes.', 50, doc.y, { align: 'center', width: 495 });
+    doc.text('WAN Advertising Sdn Bhd - All Rights Reserved', 50, doc.y, { align: 'center', width: 495 });
+    doc.fillColor('#000000');
 
     doc.end();
   } catch (err) {
