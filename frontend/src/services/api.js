@@ -39,6 +39,11 @@ export async function getTransaction(id) {
   return res.data;
 }
 
+export async function getTransactionStats(params = {}) {
+  const res = await api.get('/transactions/stats', { params });
+  return res.data;
+}
+
 export async function updateTransaction(id, data) {
   const res = await api.put(`/transactions/${id}`, data);
   return res.data;
@@ -111,9 +116,10 @@ export async function deleteCategoryRule(id) {
 }
 
 // --- Dashboard ---
-export async function getDashboard(monthYear, year) {
+export async function getDashboard(monthYear, year, statementId) {
   const params = {};
-  if (monthYear) params.month_year = monthYear;
+  if (statementId) params.statement_id = statementId;
+  else if (monthYear) params.month_year = monthYear;
   else if (year) params.year = year;
   const res = await api.get('/dashboard', { params });
   return res.data;

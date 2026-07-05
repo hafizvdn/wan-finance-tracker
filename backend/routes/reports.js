@@ -10,12 +10,15 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const router = Router();
 
-function getReportData(monthYear, year) {
+function getReportData(monthYear, year, statementId) {
   const db = getDb();
   let dateFilter = '';
   let params = [];
 
-  if (monthYear) {
+  if (statementId) {
+    dateFilter = "WHERE t.statement_id = ?";
+    params = [statementId];
+  } else if (monthYear) {
     dateFilter = "WHERE strftime('%Y-%m', t.transaction_date) = ?";
     params = [monthYear];
   } else if (year) {
@@ -23,7 +26,9 @@ function getReportData(monthYear, year) {
     params = [year];
   }
 
-  const catDateFilter = monthYear
+  const catDateFilter = statementId
+    ? "AND t.statement_id = ?"
+    : monthYear
     ? "AND strftime('%Y-%m', t.transaction_date) = ?"
     : year
     ? "AND strftime('%Y', t.transaction_date) = ?"
@@ -71,12 +76,33 @@ function getReportData(monthYear, year) {
     ORDER BY total_paid DESC
   `).all(...params);
 
+  // Salary attributed to the WORK month (salary_month), regardless of when it was
+  // actually paid. For a given month this pulls advances paid that month together
+  // with the balance paid the following month — so it shows each person's true
+  // salary for that month. Only meaningful when a single month is selected.
+  // Salary-for-month spans two statements (advance this month + balance next), so
+  // it only makes sense at month scope — skip it when filtering to a single file.
+  let salaryByMonth = [];
+  if (monthYear && !statementId) {
+    salaryByMonth = db.prepare(`
+      SELECT COALESCE(NULLIF(t.staff_name, ''), t.merchant_name) as staff_name,
+             SUM(t.amount) as total_paid, COUNT(*) as payments
+      FROM transactions t
+      JOIN categories c ON t.category_id = c.id
+      WHERE c.is_staff_related = 1 AND t.salary_month = ?
+      GROUP BY COALESCE(NULLIF(t.staff_name, ''), t.merchant_name)
+      ORDER BY total_paid DESC
+    `).all(monthYear);
+  }
+
   let statementInfo = null;
-  if (monthYear) {
+  if (statementId) {
+    statementInfo = db.prepare('SELECT * FROM statements WHERE id = ?').get(statementId);
+  } else if (monthYear) {
     statementInfo = db.prepare('SELECT * FROM statements WHERE month_year = ? LIMIT 1').get(monthYear);
   }
 
-  return { totals, categories, transactions, staffPayments, statementInfo, monthYear, year };
+  return { totals, categories, transactions, staffPayments, salaryByMonth, statementInfo, monthYear, year };
 }
 
 function formatCurrency(amount) {
@@ -94,9 +120,12 @@ function formatMonthYear(my) {
 // POST /api/reports/pdf
 router.post('/pdf', (req, res, next) => {
   try {
-    const { month_year, year } = req.body;
-    const data = getReportData(month_year, year);
-    const periodLabel = formatMonthYear(month_year);
+    const { month_year, year, statement_id } = req.body;
+    const data = getReportData(month_year, year, statement_id);
+    let periodLabel = formatMonthYear(month_year);
+    if (statement_id && data.statementInfo?.bank_name) {
+      periodLabel = `${periodLabel} — ${data.statementInfo.bank_name}`;
+    }
 
     const doc = new PDFDocument({ size: 'A4', margin: 50, bufferPages: true });
 
@@ -106,14 +135,40 @@ router.post('/pdf', (req, res, next) => {
 
     doc.pipe(res);
 
-    // --- COVER / HEADER ---
-    doc.fontSize(22).font('Helvetica-Bold').text('WAN ADVERTISING SDN BHD', { align: 'center' });
-    doc.fontSize(14).font('Helvetica').text('Financial Statement Report', { align: 'center' });
-    doc.moveDown(0.5);
-    doc.fontSize(12).text(`Period: ${periodLabel}`, { align: 'center' });
+    // --- COVER / HEADER (letterhead: logo on the left, company name on the right) ---
+    const headerTop = doc.y;
+    let textX = 50; // where the company name starts; shifts right when a logo exists
+    try {
+      const assetsDir = path.join(__dirname, '..', 'assets');
+      const logoPath = ['logo.png', 'logo.jpg', 'logo.jpeg']
+        .map((f) => path.join(assetsDir, f))
+        .find((p) => fs.existsSync(p));
+      if (logoPath) {
+        const boxW = 72, boxH = 72, pad = 9;
+        // The logo has white parts that vanish on white paper, so sit it on a
+        // dark rounded badge to make it visible.
+        doc.roundedRect(50, headerTop, boxW, boxH, 10).fill('#1a1c1c');
+        doc.image(logoPath, 50 + pad, headerTop + pad, {
+          fit: [boxW - 2 * pad, boxH - 2 * pad], align: 'center', valign: 'center',
+        });
+        doc.fillColor('#000000'); // reset fill for the text that follows
+        textX = 50 + boxW + 16;
+      }
+    } catch (e) {
+      // Unreadable image — just skip the logo, don't break the report.
+    }
+
+    doc.fillColor('#000000').font('Helvetica-Bold').fontSize(22)
+      .text('WAN ADVERTISING', textX, headerTop + 12, { width: 545 - textX });
+    doc.font('Helvetica').fontSize(14)
+      .text('Financial Statement Report', textX, doc.y, { width: 545 - textX });
+
+    // Drop below whichever is taller — the logo or the text.
+    doc.y = Math.max(doc.y, headerTop + 72) + 6;
+    doc.fontSize(12).text(`Period: ${periodLabel}`, 50, doc.y, { align: 'center', width: 495 });
     doc.moveDown(0.3);
     doc.fontSize(9).fillColor('#666666')
-      .text(`Generated: ${new Date().toLocaleDateString('en-MY')}`, { align: 'center' });
+      .text(`Generated: ${new Date().toLocaleDateString('en-MY')}`, 50, doc.y, { align: 'center', width: 495 });
     doc.fillColor('#000000');
 
     // Divider
@@ -215,12 +270,17 @@ router.post('/pdf', (req, res, next) => {
     doc.font('Helvetica');
     doc.y = totY + doc.currentLineHeight();
 
-    // --- STAFF PAYROLL SUMMARY ---
-    if (data.staffPayments.length > 0) {
+    // --- STAFF PAYROLL (two views) ---
+    // Reusable staff table: name | payments | total. Used for both the cash-out
+    // view (paid this month) and the salary-for-month view (earned this month).
+    const renderStaffTable = (title, subtitle, rows) => {
       doc.moveDown(1);
-      if (doc.y > 650) doc.addPage();
-
-      doc.fontSize(16).font('Helvetica-Bold').text('Staff Payroll Summary', 50, doc.y, { width: 495 });
+      if (doc.y > 640) doc.addPage();
+      doc.fontSize(16).font('Helvetica-Bold').text(title, 50, doc.y, { width: 495 });
+      if (subtitle) {
+        doc.fontSize(9).font('Helvetica').fillColor('#666666').text(subtitle, 50, doc.y + 2, { width: 495 });
+        doc.fillColor('#000000');
+      }
       doc.moveDown(0.5);
 
       const spTop = doc.y;
@@ -232,8 +292,8 @@ router.post('/pdf', (req, res, next) => {
       doc.moveDown(0.5);
 
       doc.font('Helvetica').fontSize(10);
-      let totalStaff = 0;
-      for (const sp of data.staffPayments) {
+      let total = 0;
+      for (const sp of rows) {
         // Long staff names wrap to 2 lines; grow the row so the next name
         // doesn't overlap the wrapped one.
         const rowH = Math.max(doc.heightOfString(sp.staff_name, { width: 200 }), doc.currentLineHeight());
@@ -242,16 +302,39 @@ router.post('/pdf', (req, res, next) => {
         doc.text(sp.staff_name, 60, y, { width: 200 });
         doc.text(String(sp.payments), 260, y, { width: 80, align: 'center' });
         doc.text(formatCurrency(sp.total_paid), 360, y, { width: 120, align: 'right' });
-        totalStaff += sp.total_paid;
+        total += sp.total_paid;
         doc.y = y + rowH + 4;
       }
 
       doc.moveTo(50, doc.y).lineTo(545, doc.y).stroke('#cccccc');
       doc.moveDown(0.3);
+      const ty = doc.y;
       doc.font('Helvetica-Bold');
-      doc.text(`Total Staff Payments (${data.staffPayments.length} staff)`, 60, doc.y, { width: 280 });
-      doc.text(formatCurrency(totalStaff), 360, doc.y - doc.currentLineHeight(), { width: 120, align: 'right' });
+      doc.text(`Total (${rows.length} staff)`, 60, ty, { width: 280 });
+      doc.text(formatCurrency(total), 360, ty, { width: 120, align: 'right' });
       doc.font('Helvetica');
+      doc.y = ty + doc.currentLineHeight();
+    };
+
+    const monthLbl = formatMonthYear(data.monthYear);
+
+    // Cash view — what actually left the bank during the selected period.
+    if (data.staffPayments.length > 0) {
+      renderStaffTable(
+        'Staff Payments (Cash Out)',
+        `Money actually paid to staff during ${monthLbl}.`,
+        data.staffPayments
+      );
+    }
+
+    // Salary-for-month view — each person's salary FOR the selected month, pulling
+    // the advance (paid this month) together with the balance (paid next month).
+    if (data.salaryByMonth && data.salaryByMonth.length > 0) {
+      renderStaffTable(
+        `Salary For ${monthLbl}`,
+        `Salary earned for ${monthLbl} (advance + balance combined, grouped by the month it is for).`,
+        data.salaryByMonth
+      );
     }
 
     // --- TRANSACTION LISTING ---
@@ -302,7 +385,7 @@ router.post('/pdf', (req, res, next) => {
     doc.moveDown(2);
     doc.fontSize(9).fillColor('#666666');
     doc.text('This report is generated for internal use and LHDN tax compliance purposes.', 50, doc.y, { align: 'center', width: 495 });
-    doc.text('WAN Advertising Sdn Bhd - All Rights Reserved', 50, doc.y, { align: 'center', width: 495 });
+    doc.text('WAN Advertising - All Rights Reserved', 50, doc.y, { align: 'center', width: 495 });
     doc.fillColor('#000000');
 
     doc.end();
@@ -314,9 +397,12 @@ router.post('/pdf', (req, res, next) => {
 // POST /api/reports/excel
 router.post('/excel', async (req, res, next) => {
   try {
-    const { month_year, year } = req.body;
-    const data = getReportData(month_year, year);
-    const periodLabel = formatMonthYear(month_year);
+    const { month_year, year, statement_id } = req.body;
+    const data = getReportData(month_year, year, statement_id);
+    let periodLabel = formatMonthYear(month_year);
+    if (statement_id && data.statementInfo?.bank_name) {
+      periodLabel = `${periodLabel} — ${data.statementInfo.bank_name}`;
+    }
 
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'WAN Advertising';
@@ -328,7 +414,7 @@ router.post('/excel', async (req, res, next) => {
       { header: 'Value', key: 'value', width: 25 },
     ];
 
-    summarySheet.addRow({ item: 'WAN ADVERTISING SDN BHD', value: '' });
+    summarySheet.addRow({ item: 'WAN ADVERTISING', value: '' });
     summarySheet.addRow({ item: `Period: ${periodLabel}`, value: '' });
     summarySheet.addRow({});
     summarySheet.addRow({ item: 'Total Income', value: data.totals.total_income });

@@ -38,3 +38,19 @@ export function detectStaffPayment(merchantName) {
 
 // The allowed payment types, shared so the API can validate.
 export const PAYMENT_TYPES = ['SALARY', 'ADVANCE', 'BALANCE'];
+
+// Works out which month's salary a payment is FOR, given its type and the date it
+// was paid. This company pays salary early in the FOLLOWING month, while advances
+// are taken within the same month:
+//   - ADVANCE paid in March  -> salary month = March   (same month)
+//   - SALARY / BALANCE in March -> salary month = February (previous month)
+// Returns 'YYYY-MM' or null.
+export function computeSalaryMonth(paymentType, transactionDate) {
+  if (!transactionDate) return null;
+  const ym = String(transactionDate).slice(0, 7); // 'YYYY-MM'
+  const [y, m] = ym.split('-').map(Number);
+  if (!y || !m) return null;
+  if (paymentType === 'ADVANCE') return ym;
+  const d = new Date(y, m - 2, 1); // previous month (m is 1-based)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}

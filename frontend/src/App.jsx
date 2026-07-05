@@ -179,6 +179,7 @@ function AppShell() {
     selectedYear,
     setSelectedYear: handleYearChange,
     availableMonths: filteredMonths,
+    availableYears,
     setAvailableMonths,
     selectedStatement,
     setSelectedStatement: handleStatementChange,

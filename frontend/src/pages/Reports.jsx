@@ -3,29 +3,31 @@ import { useTranslation } from 'react-i18next';
 import { getDashboard, generatePDFReport, generateExcelReport } from '../services/api';
 import { useAppContext } from '../App';
 import api from '../services/api';
+import PeriodFilter from '../components/PeriodFilter';
+import StatementFilter from '../components/StatementFilter';
 
 export default function Reports() {
   const { t } = useTranslation();
-  const { selectedMonth, selectedYear, refreshKey } = useAppContext();
+  const { selectedMonth, selectedYear, selectedStatement, refreshKey } = useAppContext();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState('');
 
   useEffect(() => {
     setLoading(true);
-    getDashboard(selectedMonth, !selectedMonth ? selectedYear : undefined)
+    getDashboard(selectedMonth, !selectedMonth ? selectedYear : undefined, selectedStatement || undefined)
       .then((res) => {
         if (res.success) setData(res.data);
       })
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, [selectedMonth, selectedYear, refreshKey]);
+  }, [selectedMonth, selectedYear, selectedStatement, refreshKey]);
 
   async function handleGeneratePDF() {
     setGenerating('pdf');
     try {
       const res = await api.post('/reports/pdf',
-        { month_year: selectedMonth || undefined, year: selectedYear || undefined },
+        { month_year: selectedMonth || undefined, year: selectedYear || undefined, statement_id: selectedStatement || undefined },
         { responseType: 'blob' }
       );
       const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
@@ -45,7 +47,7 @@ export default function Reports() {
     setGenerating('excel');
     try {
       const res = await api.post('/reports/excel',
-        { month_year: selectedMonth || undefined, year: selectedYear || undefined },
+        { month_year: selectedMonth || undefined, year: selectedYear || undefined, statement_id: selectedStatement || undefined },
         { responseType: 'blob' }
       );
       const url = window.URL.createObjectURL(new Blob([res.data]));
@@ -71,9 +73,18 @@ export default function Reports() {
 
   if (!data || data.summary.total_transactions === 0) {
     return (
-      <div className="flex items-center justify-center h-64 flex-col gap-2">
-        <p className="text-on-surface-variant text-body-lg">Tiada data untuk tempoh ini.</p>
-        <p className="text-body-sm text-on-surface-variant">Pilih bulan atau tahun yang berbeza.</p>
+      <div className="max-w-3xl mx-auto space-y-6">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <h2 className="text-headline-md font-headline">{t('reports.title')}</h2>
+          <div className="flex items-center gap-3 flex-wrap">
+            <PeriodFilter label={`${t('common.month')}:`} />
+            <StatementFilter label={`${t('transactionsList.file')}:`} />
+          </div>
+        </div>
+        <div className="flex items-center justify-center h-64 flex-col gap-2">
+          <p className="text-on-surface-variant text-body-lg">Tiada data untuk tempoh ini.</p>
+          <p className="text-body-sm text-on-surface-variant">Pilih bulan atau tahun yang berbeza.</p>
+        </div>
       </div>
     );
   }
@@ -92,11 +103,17 @@ export default function Reports() {
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
-      <div>
-        <h2 className="text-headline-md font-headline">{t('reports.title')}</h2>
-        <p className="text-body-lg text-on-surface-variant mt-1">
-          {t('reports.period')}: {period}
-        </p>
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <h2 className="text-headline-md font-headline">{t('reports.title')}</h2>
+          <p className="text-body-lg text-on-surface-variant mt-1">
+            {t('reports.period')}: {period}
+          </p>
+        </div>
+        <div className="flex items-center gap-3 flex-wrap">
+          <PeriodFilter label={`${t('common.month')}:`} />
+          <StatementFilter label={`${t('transactionsList.file')}:`} />
+        </div>
       </div>
 
       {/* Summary */}

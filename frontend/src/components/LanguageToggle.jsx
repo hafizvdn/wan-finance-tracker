@@ -4,8 +4,10 @@ import { useTranslation } from 'react-i18next';
 export default function LanguageToggle() {
   const { i18n } = useTranslation();
 
+  const isEn = (i18n.language || 'en').startsWith('en');
+
   const toggleLanguage = () => {
-    const newLanguage = i18n.language === 'en' ? 'bm' : 'en';
+    const newLanguage = isEn ? 'bm' : 'en';
     i18n.changeLanguage(newLanguage);
     localStorage.setItem('language', newLanguage);
   };
@@ -13,11 +15,12 @@ export default function LanguageToggle() {
   return (
     <button
       onClick={toggleLanguage}
-      className="flex items-center gap-2 px-4 py-2 bg-surface-container-high hover:bg-surface-container-highest text-on-surface rounded-lg transition text-sm font-medium"
-      title={`Switch to ${i18n.language === 'en' ? 'Bahasa Melayu' : 'English'}`}
+      title={`Switch to ${isEn ? 'Bahasa Melayu' : 'English'}`}
+      className="flex items-center justify-center gap-2 px-3 py-2 border-2 border-outline
+        bg-surface hover:bg-surface-container-low text-on-surface transition-colors"
     >
-      <span className="text-lg">
-        {i18n.language === 'en' ? '🇬🇧' : '🇲🇾'}
+      <span className="text-sm font-semibold leading-none tracking-wide">
+        {isEn ? 'EN' : 'BM'}
       </span>
     </button>
   );

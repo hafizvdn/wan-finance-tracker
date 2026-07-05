@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { getTransactions, updateTransaction, getCategories, bulkCategorize, deleteTransaction, bulkDeleteTransactions, restoreTransaction, reconciliationAPI } from '../services/api';
+import { getTransactions, getTransactionStats, updateTransaction, getCategories, bulkCategorize, deleteTransaction, bulkDeleteTransactions, restoreTransaction, reconciliationAPI } from '../services/api';
 import { useAppContext } from '../App';
 import ConfirmDialog from '../components/ConfirmDialog';
+import PeriodFilter from '../components/PeriodFilter';
+import StatementFilter from '../components/StatementFilter';
 
 function isManuallyVerified(statementId, transactionCount) {
   try {
@@ -25,6 +27,8 @@ export default function TransactionsList() {
   const [categories, setCats] = useState([]);
   const [loading, setLoading] = useState(true);
   const [pagination, setPagination] = useState({ page: 1, total: 0, total_pages: 0, limit: 10 });
+  const [stats, setStats] = useState({ total: 0, categorized: 0, uncategorized: 0 });
+  const [autoAdvance, setAutoAdvance] = useState(false); // open first uncategorized after next page loads
 
   // Filters
   const [showFilters, setShowFilters] = useState(false);
@@ -42,6 +46,7 @@ export default function TransactionsList() {
   const [editNotes, setEditNotes] = useState('');
   const [editPaymentType, setEditPaymentType] = useState('');
   const [editStaffName, setEditStaffName] = useState('');
+  const [editSalaryMonth, setEditSalaryMonth] = useState('');
   const [saving, setSaving] = useState(false);
 
   // Bulk
@@ -96,6 +101,20 @@ export default function TransactionsList() {
     }
   }, [selectedMonth, selectedYear, selectedStatement, search, filterCategory, filterStatus, filterType, showArchived, sortBy, sortOrder]);
 
+  // Categorization progress for the current scope (month/year/statement).
+  const fetchStats = useCallback(async () => {
+    try {
+      const params = {};
+      if (selectedMonth) params.month_year = selectedMonth;
+      else if (selectedYear) params.year = selectedYear;
+      if (selectedStatement) params.statement_id = selectedStatement;
+      const res = await getTransactionStats(params);
+      if (res.success) setStats(res.data);
+    } catch {
+      // non-fatal — the bar just won't show
+    }
+  }, [selectedMonth, selectedYear, selectedStatement]);
+
   useEffect(() => {
     getCategories().then((res) => {
       if (res.success) setCats(res.data);
@@ -110,7 +129,25 @@ export default function TransactionsList() {
 
   useEffect(() => {
     fetchTransactions(1);
-  }, [fetchTransactions, refreshKey]);
+    fetchStats();
+  }, [fetchTransactions, fetchStats, refreshKey]);
+
+  // When auto-advancing across pages, open the first uncategorized row once the
+  // next page has loaded. If a page has none, keep paging until one is found.
+  useEffect(() => {
+    if (!autoAdvance) return;
+    const next = transactions.find((t) => t.category_id == null);
+    if (next) {
+      setAutoAdvance(false);
+      openEdit(next);
+    } else if (pagination.page < pagination.total_pages) {
+      fetchTransactions(pagination.page + 1);
+    } else {
+      setAutoAdvance(false);
+      setEditingTx(null); // all done
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transactions]);
 
   function openEdit(tx) {
     setEditingTx(tx);
@@ -118,19 +155,30 @@ export default function TransactionsList() {
     setEditNotes(tx.notes || '');
     // Pre-fill staff fields: saved value, else the auto-detected suggestion when
     // this transaction is already in a staff (salary) category.
-    setEditPaymentType(tx.payment_type || (tx.is_staff_related ? (tx.suggested_payment_type || 'SALARY') : ''));
+    const ptype = tx.payment_type || (tx.is_staff_related ? (tx.suggested_payment_type || 'SALARY') : '');
+    setEditPaymentType(ptype);
     setEditStaffName(tx.staff_name || (tx.is_staff_related ? (tx.suggested_staff_name || tx.merchant_name || '') : ''));
+    setEditSalaryMonth(tx.salary_month || (tx.is_staff_related ? suggestSalaryMonth(ptype, tx.transaction_date) : ''));
   }
 
-  // When the user switches to a staff-related category, pre-fill the payment type
-  // and staff person from the saved value or the auto-detected suggestion.
+  // When the user switches to a staff-related category, pre-fill the payment type,
+  // staff person and salary month from the saved value or auto-detected suggestion.
   function handleCategoryChange(newCatId) {
     setEditCategory(newCatId);
     const cat = categories.find((c) => String(c.id) === String(newCatId));
     if (cat && cat.is_staff_related && editingTx) {
-      if (!editPaymentType) setEditPaymentType(editingTx.payment_type || editingTx.suggested_payment_type || 'SALARY');
+      const ptype = editPaymentType || editingTx.payment_type || editingTx.suggested_payment_type || 'SALARY';
+      if (!editPaymentType) setEditPaymentType(ptype);
       if (!editStaffName) setEditStaffName(editingTx.staff_name || editingTx.suggested_staff_name || editingTx.merchant_name || '');
+      if (!editSalaryMonth) setEditSalaryMonth(editingTx.salary_month || suggestSalaryMonth(ptype, editingTx.transaction_date));
     }
+  }
+
+  // Choosing a payment type re-suggests which month the salary is FOR:
+  //   Advance -> same month; Salary/Balance -> previous month (paid next month).
+  function selectPaymentType(key) {
+    setEditPaymentType(key);
+    if (editingTx) setEditSalaryMonth(suggestSalaryMonth(key, editingTx.transaction_date));
   }
 
   async function saveEdit() {
@@ -142,11 +190,13 @@ export default function TransactionsList() {
         notes: editNotes,
         payment_type: editPaymentType || null,
         staff_name: editStaffName || null,
+        salary_month: editSalaryMonth || null,
       });
       if (res.success) {
         setTransactions((prev) =>
           prev.map((t) => (t.id === editingTx.id ? { ...t, ...res.data } : t))
         );
+        fetchStats();
         setEditingTx(null);
         // No triggerRefresh — local state already updated, stays on current page
       }
@@ -167,21 +217,26 @@ export default function TransactionsList() {
         notes: editNotes,
         payment_type: editPaymentType || null,
         staff_name: editStaffName || null,
+        salary_month: editSalaryMonth || null,
       });
       if (res.success) {
         setTransactions((prev) =>
           prev.map((t) => (t.id === editingTx.id ? { ...t, ...res.data } : t))
         );
+        fetchStats();
 
-        // Find next uncategorized on current page
+        // Jump to the next uncategorized transaction. First look on this page;
+        // if there are none left, load the next page and continue there.
         const currentIdx = transactions.findIndex((t) => t.id === editingTx.id);
-        const next = transactions.slice(currentIdx + 1).find((t) => t.status === 'UNCATEGORIZED');
+        const next = transactions.slice(currentIdx + 1).find((t) => t.category_id == null);
         if (next) {
           openEdit(next);
+        } else if (pagination.page < pagination.total_pages) {
+          setAutoAdvance(true);
+          fetchTransactions(pagination.page + 1);
         } else {
-          setEditingTx(null);
+          setEditingTx(null); // all done
         }
-        // No triggerRefresh — stays on current page
       }
     } catch (err) {
       console.error(err);
@@ -321,14 +376,60 @@ export default function TransactionsList() {
     [reconStatus, clearedStatementIds]
   );
 
+  const catPct = stats.total > 0 ? Math.round((stats.categorized / stats.total) * 100) : 0;
+
+  // Open the first uncategorized transaction to start the fast categorize flow.
+  function startCategorizing() {
+    const next = transactions.find((t) => t.category_id == null);
+    if (next) openEdit(next);
+    else if (stats.uncategorized > 0) { setAutoAdvance(true); fetchTransactions(1); }
+  }
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
         <h2 className="text-headline-md font-headline">{t('nav.payroll')}</h2>
-        <p className="text-body-md text-on-surface-variant">
-          {pagination.total} {t('common.total')}
-        </p>
+        <div className="flex items-center gap-3 flex-wrap">
+          <PeriodFilter label={`${t('common.month')}:`} />
+          <StatementFilter label={`${t('transactionsList.file')}:`} />
+          <p className="text-body-md text-on-surface-variant">
+            {pagination.total} {t('common.total')}
+          </p>
+        </div>
       </div>
+
+      {/* Categorization progress */}
+      {stats.total > 0 && (
+        <div className="card">
+          <div className="flex items-center justify-between mb-2">
+            <p className="text-body-md font-semibold text-on-surface">
+              {t('transactionsList.progressTitle')}
+            </p>
+            <p className="text-body-sm text-on-surface-variant">
+              {stats.categorized} / {stats.total} ({catPct}%)
+            </p>
+          </div>
+          <div className="w-full h-3 bg-surface-container-high border border-on-surface overflow-hidden">
+            <div className="h-full bg-primary transition-all duration-500" style={{ width: `${catPct}%` }} />
+          </div>
+          <div className="flex items-center justify-between mt-2 gap-3">
+            {stats.uncategorized > 0 ? (
+              <>
+                <span className="text-body-sm text-on-surface-variant">
+                  {stats.uncategorized} {t('transactionsList.leftToCategorize')}
+                </span>
+                <button onClick={startCategorizing} className="btn-primary text-sm whitespace-nowrap">
+                  {t('transactionsList.categorizeNext')} →
+                </button>
+              </>
+            ) : (
+              <span className="text-body-sm text-green-600 dark:text-green-400 font-semibold">
+                ✓ {t('transactionsList.allCategorized')}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Pending verification banner */}
       {pendingStatements.length > 0 && (
@@ -686,7 +787,7 @@ export default function TransactionsList() {
                           <button
                             key={key}
                             type="button"
-                            onClick={() => setEditPaymentType(key)}
+                            onClick={() => selectPaymentType(key)}
                             className={`px-3 py-2 rounded border-2 text-body-sm font-semibold transition-all ${
                               editPaymentType === key
                                 ? 'border-primary bg-primary-container text-on-primary-container'
@@ -709,6 +810,20 @@ export default function TransactionsList() {
                         placeholder={t('transactionsList.staffNamePlaceholder')}
                         className="input-field"
                       />
+                    </div>
+                    <div>
+                      <label className="block text-label-bold text-on-surface-variant uppercase tracking-wider mb-1.5">
+                        {t('transactionsList.salaryMonth')}
+                      </label>
+                      <input
+                        type="month"
+                        value={editSalaryMonth}
+                        onChange={(e) => setEditSalaryMonth(e.target.value)}
+                        className="input-field"
+                      />
+                      <p className="text-body-xs text-on-surface-variant mt-1">
+                        {t('transactionsList.salaryMonthHint')}
+                      </p>
                     </div>
                   </div>
                 );
@@ -752,16 +867,16 @@ export default function TransactionsList() {
               <button
                 onClick={saveEdit}
                 disabled={saving}
-                className={`btn-primary flex-1 ${saving ? 'opacity-50' : ''}`}
+                className={`btn-secondary px-4 ${saving ? 'opacity-50' : ''}`}
               >
                 {saving ? `${t('common.loading')}` : t('common.save')}
               </button>
               <button
                 onClick={saveAndNext}
                 disabled={saving}
-                className={`btn-secondary flex-1 ${saving ? 'opacity-50' : ''}`}
+                className={`btn-primary flex-1 ${saving ? 'opacity-50' : ''}`}
               >
-                {t('common.save')} & Next
+                {saving ? `${t('common.loading')}` : `${t('common.save')} & ${t('transactionsList.next')} →`}
               </button>
             </div>
           </div>
@@ -815,7 +930,8 @@ function CategoryPicker({ categories, value, onChange }) {
           <button
             key={c.id}
             type="button"
-            onClick={() => onChange(String(c.id))}
+            onClick={() => onChange(isSelected ? '' : String(c.id))}
+            title={isSelected ? 'Click again to unselect' : c.category_name}
             style={{
               borderColor: isSelected ? color : '#e0e0e0',
               backgroundColor: isSelected ? `${color}22` : undefined,
@@ -841,4 +957,16 @@ function CategoryPicker({ categories, value, onChange }) {
 
 function formatRM(amount) {
   return `RM ${Math.abs(amount || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+// Which month's salary a payment is FOR: advance = same month it was paid,
+// salary/balance = the previous month (this company pays salary early next month).
+function suggestSalaryMonth(paymentType, transactionDate) {
+  if (!transactionDate) return '';
+  const ym = String(transactionDate).slice(0, 7); // 'YYYY-MM'
+  const [y, m] = ym.split('-').map(Number);
+  if (!y || !m) return '';
+  if (paymentType === 'ADVANCE') return ym;
+  const d = new Date(y, m - 2, 1); // previous month (m is 1-based)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }

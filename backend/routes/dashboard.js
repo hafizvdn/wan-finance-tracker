@@ -7,12 +7,15 @@ const router = Router();
 router.get('/', (req, res, next) => {
   try {
     const db = getDb();
-    const { month_year, year } = req.query;
+    const { month_year, year, statement_id } = req.query;
 
     let dateFilter = '';
     let params = [];
 
-    if (month_year) {
+    if (statement_id) {
+      dateFilter = "WHERE t.statement_id = ?";
+      params = [statement_id];
+    } else if (month_year) {
       dateFilter = "WHERE strftime('%Y-%m', t.transaction_date) = ?";
       params = [month_year];
     } else if (year) {
@@ -20,7 +23,9 @@ router.get('/', (req, res, next) => {
       params = [year];
     }
 
-    const catJoinFilter = month_year
+    const catJoinFilter = statement_id
+      ? "AND t.statement_id = ?"
+      : month_year
       ? "AND strftime('%Y-%m', t.transaction_date) = ?"
       : year
       ? "AND strftime('%Y', t.transaction_date) = ?"

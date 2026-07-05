@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { getDb } from '../database.js';
-import { detectStaffPayment, PAYMENT_TYPES } from '../utils/staffDetect.js';
+import { detectStaffPayment, PAYMENT_TYPES, computeSalaryMonth } from '../utils/staffDetect.js';
 
 const router = Router();
 
@@ -117,6 +117,34 @@ router.get('/', (req, res, next) => {
   }
 });
 
+// GET /api/transactions/stats — categorization progress for the current scope
+// (month / year / statement). Ignores search & status filters so the bar reflects
+// overall progress, not the filtered subset. Must be defined before '/:id'.
+router.get('/stats', (req, res, next) => {
+  try {
+    const db = getDb();
+    const { statement_id, month_year, year } = req.query;
+    const where = ['t.is_archived = 0'];
+    const params = [];
+    if (statement_id) { where.push('t.statement_id = ?'); params.push(statement_id); }
+    if (month_year) { where.push("strftime('%Y-%m', t.transaction_date) = ?"); params.push(month_year); }
+    else if (year) { where.push("strftime('%Y', t.transaction_date) = ?"); params.push(year); }
+
+    const row = db.prepare(`
+      SELECT COUNT(*) as total,
+             SUM(CASE WHEN t.category_id IS NULL THEN 1 ELSE 0 END) as uncategorized
+      FROM transactions t
+      WHERE ${where.join(' AND ')}
+    `).get(...params);
+
+    const total = row.total || 0;
+    const uncategorized = row.uncategorized || 0;
+    res.json({ success: true, data: { total, uncategorized, categorized: total - uncategorized } });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // GET /api/transactions/:id
 router.get('/:id', (req, res, next) => {
   try {
@@ -149,7 +177,7 @@ router.get('/:id', (req, res, next) => {
 router.put('/:id', (req, res, next) => {
   try {
     const db = getDb();
-    const { category_id, notes, status, transaction_type, payment_type, staff_name } = req.body;
+    const { category_id, notes, status, transaction_type, payment_type, staff_name, salary_month } = req.body;
 
     const tx = db.prepare('SELECT * FROM transactions WHERE id = ?').get(req.params.id);
     if (!tx) {
@@ -163,9 +191,10 @@ router.put('/:id', (req, res, next) => {
       ? transaction_type
       : tx.transaction_type;
 
-    // Auto-set status based on categorization
-    if (category_id !== undefined && category_id !== null) {
-      newStatus = 'CATEGORIZED';
+    // Auto-set status based on categorization. Clearing the category (null)
+    // marks the transaction uncategorized again.
+    if (category_id !== undefined) {
+      newStatus = category_id ? 'CATEGORIZED' : 'UNCATEGORIZED';
     }
 
     // Staff-payment fields only apply to staff-related categories. If the chosen
@@ -177,19 +206,27 @@ router.put('/:id', (req, res, next) => {
     }
     let newPaymentType = payment_type !== undefined ? payment_type : tx.payment_type;
     let newStaffName = staff_name !== undefined ? staff_name : tx.staff_name;
+    let newSalaryMonth = salary_month !== undefined ? salary_month : tx.salary_month;
     if (!isStaffCategory) {
       newPaymentType = null;
       newStaffName = null;
-    } else if (newPaymentType && !PAYMENT_TYPES.includes(newPaymentType)) {
-      newPaymentType = 'SALARY'; // guard against unexpected values
+      newSalaryMonth = null;
+    } else {
+      if (newPaymentType && !PAYMENT_TYPES.includes(newPaymentType)) {
+        newPaymentType = 'SALARY'; // guard against unexpected values
+      }
+      // Default the salary period from the type + payment date if not set.
+      if (!newSalaryMonth) {
+        newSalaryMonth = computeSalaryMonth(newPaymentType, tx.transaction_date);
+      }
     }
 
     db.prepare(`
       UPDATE transactions
       SET category_id = ?, notes = ?, status = ?, transaction_type = ?,
-          payment_type = ?, staff_name = ?, updated_at = CURRENT_TIMESTAMP
+          payment_type = ?, staff_name = ?, salary_month = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
-    `).run(newCategoryId, newNotes, newStatus, newType, newPaymentType, newStaffName, req.params.id);
+    `).run(newCategoryId, newNotes, newStatus, newType, newPaymentType, newStaffName, newSalaryMonth, req.params.id);
 
     const updated = db.prepare(`
       SELECT t.*, c.category_name, c.color_code

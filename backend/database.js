@@ -448,6 +448,13 @@ export async function initializeDatabase() {
       try { d.exec('ALTER TABLE transactions ADD COLUMN staff_name TEXT'); } catch (_) {}
       try { d.exec("UPDATE categories SET is_staff_related = 0 WHERE category_name = 'Caruman Wajib'"); } catch (_) {}
     },
+
+    // v4 — salary month: which work-month a staff payment is FOR. Salary/balance
+    //      are paid the following month and advances within the same month, so the
+    //      payment date alone doesn't tell you the salary period.
+    (d) => {
+      try { d.exec('ALTER TABLE transactions ADD COLUMN salary_month TEXT'); } catch (_) {}
+    },
   ];
 
   const runMigrations = db.transaction(() => {
